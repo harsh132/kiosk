@@ -118,7 +118,8 @@ const long = (x: bigint) => Long.fromString(x.toString());
 /** Builds a hedge trade on SaucerSwap V1. */
 export function buildHedge(pool: string, h: Hedge, deadlineS: number): ContractExecuteTransaction {
   const path = h.kind === "buy" ? [evmAddress(NET.whbar), evmAddress(h.token.id)] : [evmAddress(h.token.id), evmAddress(NET.whbar)];
-  const tx = new ContractExecuteTransaction().setContractId(NET.router).setGas(400_000).setTransactionMemo("kiosk hedge");
+  // A sell uses about 873k gas (transfer, swap, approve, unwrap). With too little gas the approve fails: "Safe approve failed!".
+  const tx = new ContractExecuteTransaction().setContractId(NET.router).setGas(h.kind === "buy" ? 400_000 : 1_200_000).setTransactionMemo("kiosk hedge");
   const p = new ContractFunctionParameters();
   if (h.kind === "buy") {
     p.addUint256(long(h.minOut)).addAddressArray(path).addAddress(evmAddress(pool)).addUint256(deadlineS);

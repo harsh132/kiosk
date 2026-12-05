@@ -12,6 +12,7 @@ import { llmDecide, searchNews } from "./llm.ts";
 
 const FAUCET = { hbar: 15, perDay: 12 }; // demo wallets
 const MIN_HEDGE_HBAR = 5; // a smaller hedge costs more gas than it is worth
+const HEDGE_PAUSE_S = 1800; // after a failed hedge, so that a revert cannot spend gas each minute
 const NEWS = { movePct: 2, trendPct: 5, everyS: 1800 }; // a web search only after a large move, at most this often
 
 type Event = { t: number; kind: "sheet" | "swap" | "hedge" | "refused" | "error" | "news"; text: string; tx?: string };
@@ -51,6 +52,7 @@ export class Desk extends Agent<Env, DeskState> {
   #guard?: ReturnType<typeof makeGuard>;
   #view?: { t: number; data: Record<string, unknown> };
   #newsAt = 0;
+  #hedgeAfter = 0;
 
   async onStart() {
     await this.scheduleEvery(TIMING.sampleS, "tick"); // safe to call again: the same schedule is not added twice
@@ -115,7 +117,7 @@ export class Desk extends Agent<Env, DeskState> {
       const nav = navPerShare(f.bal, f.market, tokenList());
       this.#patch({ samples: [...this.state.samples, { t: now, test: f.market, main, nav }].slice(-TIMING.maxSamples) });
       if (trigger) await this.requote(trigger, f);
-      else await this.#hedge(f);
+      else if (now > this.#hedgeAfter) await this.#hedge(f);
     } catch (e) {
       this.#log("error", message(e));
     } finally {
@@ -201,11 +203,16 @@ export class Desk extends Agent<Env, DeskState> {
     const h = planHedge({ tokens: tokenList(), bal: f.bal, market: f.market, targets: sheet.targets });
     if (!h || h.valueHbar < MIN_HEDGE_HBAR) return;
     const tx = buildHedge(this.env.POOL_ID, h, Math.floor(Date.now() / 1000) + 120).setTransactionId(TransactionId.generate(this.env.POOL_ID)).freezeWith(this.#pool);
-    await this.#guardSign(tx, this.#guardInput(f));
-    const { txId } = await send(this.#pool, tx);
-    this.#dirty = true;
-    this.#count({ hedges: 1 });
-    this.#log("hedge", `${h.kind === "buy" ? "bought" : "sold"} ${h.token.symbol} for about ${h.valueHbar.toFixed(1)} HBAR on SaucerSwap, toward target ${(sheet.targets[h.token.symbol] * 100).toFixed(0)}%`, txId);
+    try {
+      await this.#guardSign(tx, this.#guardInput(f));
+      const { txId } = await send(this.#pool, tx);
+      this.#dirty = true;
+      this.#count({ hedges: 1 });
+      this.#log("hedge", `${h.kind === "buy" ? "bought" : "sold"} ${h.token.symbol} for about ${h.valueHbar.toFixed(1)} HBAR on SaucerSwap, toward target ${(sheet.targets[h.token.symbol] * 100).toFixed(0)}%`, txId);
+    } catch (e) {
+      this.#hedgeAfter = Date.now() + HEDGE_PAUSE_S * 1000;
+      throw new Error(`hedge failed, hedges pause for ${HEDGE_PAUSE_S / 60} min: ${message(e)}`);
+    }
   }
 
   // ---- the API ----
