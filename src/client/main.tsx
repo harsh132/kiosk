@@ -2,7 +2,7 @@
 // It reads the quote sheet from the HCS topic (through the mirror node), not from the desk server.
 // The desk server gives balances, the log, and builds the swap that the wallet signs.
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { PrivateKey, Transaction } from "@hiero-ledger/sdk";
 import { HBAR, SHARE, decimalsOf, effLine, quoteOut, units, whole, type Sheet, type Token } from "../core/desk.ts";
@@ -362,6 +362,77 @@ function Note({ trade, warn, hint }: { trade: Trade; warn?: string; hint?: strin
   );
 }
 
+const FULL: Record<string, string> = { USDC: "USD Coin", SAUCE: "SaucerSwap", HBARX: "Stader staked HBAR" };
+type PickRow = { symbol: string; price?: number; note?: string; bal?: number };
+
+/** The token menu. A panel under the pill; a sheet at the bottom of the screen on a phone. */
+function TokenPicker({ value, onPick, rows }: { value: string; onPick: (s: string) => void; rows: PickRow[] }) {
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const opts = useRef<(HTMLLIElement | null)[]>([]);
+  const at = Math.max(0, rows.findIndex((r) => r.symbol === value));
+  useEffect(() => {
+    if (open) opts.current[at]?.focus();
+  }, [open]);
+  const close = () => {
+    setOpen(false);
+    btn.current?.focus();
+  };
+  const choose = (s: string) => {
+    onPick(s);
+    close();
+  };
+  const onKey = (e: KeyboardEvent) => {
+    const i = opts.current.findIndex((o) => o === document.activeElement);
+    const go = (n: number) => opts.current[(n + rows.length) % rows.length]?.focus();
+    if (e.key === "ArrowDown") go(i + 1);
+    else if (e.key === "ArrowUp") go(i - 1);
+    else if (e.key === "Home") go(0);
+    else if (e.key === "End") go(rows.length - 1);
+    else if (e.key === "Enter" || e.key === " ") i >= 0 && choose(rows[i].symbol);
+    else if (e.key === "Escape" || e.key === "Tab") close();
+    else return;
+    e.preventDefault();
+  };
+  return (
+    <span className="picker">
+      <button className="tok pick" type="button" ref={btn} aria-haspopup="listbox" aria-expanded={open} aria-label={`Token: ${value}. Change token`} onClick={() => setOpen(!open)}>
+        <Coin s={value} />
+        {value}
+        <Chev />
+      </button>
+      {open && (
+        <>
+          <div className="scrim" onClick={close} />
+          <div className="menu">
+            <p className="menu-head" id="pickHead">
+              Select a token
+            </p>
+            <ul role="listbox" aria-labelledby="pickHead" onKeyDown={onKey}>
+              {rows.map((r, i) => (
+                <li key={r.symbol} ref={(el) => void (opts.current[i] = el)} role="option" tabIndex={-1} aria-selected={r.symbol === value} onClick={() => choose(r.symbol)}>
+                  <Coin s={r.symbol} />
+                  <span className="opt-name">
+                    <b>{r.symbol}</b>
+                    <small className={r.note ? "shut" : undefined}>{r.note ?? FULL[r.symbol] ?? r.symbol}</small>
+                  </span>
+                  <span className="opt-num">
+                    {r.price !== undefined && <span>{fix(r.price, 6)} ℏ</span>}
+                    {r.bal !== undefined && <small>Balance {num(r.bal, 4)}</small>}
+                  </span>
+                  <svg className="tick" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m3.5 8.5 3 3 6-7" />
+                  </svg>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </>
+      )}
+    </span>
+  );
+}
+
 const onlyNumber = (s: string) => s.replace(/[^0-9.]/g, "");
 /** All of a balance. 2 HBAR stay for network fees. */
 const maxOf = (have: number, symbol: string) => String(Math.max(0, Math.floor((symbol === HBAR ? have - 2 : have) * 1e4) / 1e4));
@@ -410,15 +481,15 @@ function SwapView(p: P) {
     trade.reset();
   };
   const pick = (
-    <label className="tok pick">
-      <Coin s={other} />
-      <select value={other} onChange={(e) => edit(() => setOther(e.target.value))} aria-label="Token">
-        {desk.tokens.map((t) => (
-          <option key={t.symbol}>{t.symbol}</option>
-        ))}
-      </select>
-      <Chev />
-    </label>
+    <TokenPicker
+      value={other}
+      onPick={(s) => edit(() => setOther(s))}
+      rows={desk.tokens.map((t) => {
+        const l = lineOf(desk, sheet, t);
+        const left = l ? (payHbar ? l.buyLeft : l.sellLeft) : 0;
+        return { symbol: t.symbol, price: l ? (payHbar ? l.ask : l.bid) : undefined, note: left > 0 ? undefined : sheet ? "Closed on this sheet" : "No price now", bal: bal?.[t.symbol] };
+      })}
+    />
   );
 
   return (
