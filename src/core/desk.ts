@@ -2,12 +2,18 @@
 
 export type Token = { symbol: string; id: string; decimals: number };
 
-/** One line of the quote sheet. bid/ask are distances from the reference price. */
-export type Line = { bidBps: number; askBps: number; maxBuy: number; maxSell: number };
+/**
+ * One curve of the sheet. Amounts are whole tokens.
+ * center = reference x (1 + skewBps/1e4). Near the center the price is flat (constant sum) for `flat` tokens on each side.
+ * Past the flat zone the price follows constant product with a depth of tAsk tokens (users buy) or tBid tokens (users sell).
+ * bidBps and askBps are fees on top of the curve. bandBps: the flat zone is off when the reference left this band around sheet.ref.
+ */
+export type Line = { bidBps: number; askBps: number; skewBps: number; flat: number; tAsk: number; tBid: number; bandBps: number };
 
 /** The quote sheet that the agent publishes on HCS. Amounts are whole tokens. */
 export type Sheet = {
   k: "sheet";
+  v: 2;
   seq: number;
   ts: number; // ms
   ttl: number; // s
@@ -35,7 +41,12 @@ export const RULES = {
   minSideBps: 10, // each side is at least this far from the reference price
   minRoundTripBps: 40, // bid distance + ask distance
   maxSideBps: 1000,
-  maxLineFrac: 0.25, // one sheet offers at most this part of an inventory
+  maxSkewBps: 100, // the curve center is at most this far from the reference price
+  minDepthFrac: 0.05, // curve depth, as a part of the inventory (buy side) or of the spare HBAR (sell side)
+  maxDepthFrac: 1,
+  maxFlatFrac: 0.25, // flat zone, as a part of the inventory
+  maxBandBps: 200,
+  fallbackSideBps: 100, // fee of each side when no live sheet exists
   minHbarFrac: 0.1, // token purchases from users must leave this part of the pool value in HBAR
   feeBps: 30,
   priceTolBps: 15, // permitted price move between the quote and the signature
@@ -85,36 +96,93 @@ export function shareNav(side: "deposit" | "redeem", bal: Balances, market: Mark
 
 /** A line with the guard bounds applied. The guard prices with this, not with the raw line. */
 export function effLine(l: Line): Line {
-  const clamp = (x: number) => Math.min(RULES.maxSideBps, Math.max(RULES.minSideBps, Number.isFinite(x) ? x : RULES.maxSideBps));
-  let bidBps = clamp(l.bidBps);
-  let askBps = clamp(l.askBps);
+  const num = (x: number, lo: number, hi: number, dflt: number) => Math.min(hi, Math.max(lo, Number.isFinite(x) ? x : dflt));
+  let bidBps = num(l.bidBps, RULES.minSideBps, RULES.maxSideBps, RULES.maxSideBps);
+  let askBps = num(l.askBps, RULES.minSideBps, RULES.maxSideBps, RULES.maxSideBps);
   const short = RULES.minRoundTripBps - (bidBps + askBps);
   if (short > 0) {
     bidBps += short / 2;
     askBps += short / 2;
   }
-  return { bidBps, askBps, maxBuy: Math.max(0, l.maxBuy || 0), maxSell: Math.max(0, l.maxSell || 0) };
+  return {
+    bidBps,
+    askBps,
+    skewBps: num(l.skewBps, -RULES.maxSkewBps, RULES.maxSkewBps, 0),
+    flat: num(l.flat, 0, Infinity, 0),
+    tAsk: num(l.tAsk, 1e-9, Infinity, 1e-9),
+    tBid: num(l.tBid, 1e-9, Infinity, 1e-9),
+    bandBps: num(l.bandBps, 0, RULES.maxBandBps, 0),
+  };
 }
 
-export type QuoteCtx = { market: Market; lines: Record<string, Line>; nav: number; tokens: Token[] };
+/** A wide curve from the balances, for the time when no live sheet exists. Trades go on, at worse prices. */
+export function fallbackLine(inventory: number, spareHbar: number, ref: number): Line {
+  const s = RULES.fallbackSideBps;
+  return { bidBps: s, askBps: s, skewBps: 0, flat: 0, tAsk: Math.max(1e-9, inventory), tBid: Math.max(1e-9, spareHbar / ref), bandBps: 0 };
+}
 
-/** HBAR for one unit of the other asset, on the side that the user gets. */
-export function sidePrice(leg: Pick<Leg, "sell" | "buy">, q: QuoteCtx): number {
+/**
+ * HBAR that the desk took in on the curve when its position is x tokens (x > 0: users bought x tokens net).
+ * c = center price. Flat zone: c per token. Past it: constant product with depth T.
+ */
+export function curveG(x: number, c: number, l: Line): number {
+  const F = l.flat;
+  if (Math.abs(x) <= F) return c * x;
+  if (x > 0) {
+    const q = x - F;
+    return q >= l.tAsk ? Infinity : c * F + (c * l.tAsk * q) / (l.tAsk - q);
+  }
+  const q = -x - F;
+  return -c * F - (c * l.tBid * q) / (l.tBid + q);
+}
+
+/** The inverse of curveG: the position at which the desk took in g HBAR. */
+export function curveGinv(g: number, c: number, l: Line): number {
+  const F = l.flat;
+  if (Math.abs(g) <= c * F) return g / c;
+  if (g > 0) {
+    const r = g - c * F;
+    return F + (r * l.tAsk) / (c * l.tAsk + r);
+  }
+  const r = -g - c * F;
+  return r >= c * l.tBid ? -Infinity : -F - (r * l.tBid) / (c * l.tBid - r);
+}
+
+/**
+ * lines: the curves to price with. pos: the desk position on each curve, whole tokens.
+ * flatOff: tokens whose reference left the band, so the flat zone is off.
+ */
+export type QuoteCtx = { market: Market; lines: Record<string, Line>; nav: number; tokens: Token[]; pos?: Record<string, number>; flatOff?: string[] };
+
+/** Amount that the user gets. Rounds down, in favour of the pool. */
+export function quoteOut(leg: Leg, q: QuoteCtx): bigint {
   if ((leg.sell === HBAR) === (leg.buy === HBAR)) throw new Error("one side must be HBAR");
   const userPaysHbar = leg.sell === HBAR;
   const other = userPaysHbar ? leg.buy : leg.sell;
-  if (other === SHARE) return q.nav * (1 + ((userPaysHbar ? 1 : -1) * RULES.feeBps) / 1e4);
+  const amountIn = whole(leg.amountIn, decimalsOf(leg.sell, q.tokens));
+  const dec = decimalsOf(leg.buy, q.tokens);
+  if (other === SHARE) {
+    const price = q.nav * (1 + ((userPaysHbar ? 1 : -1) * RULES.feeBps) / 1e4);
+    return units(userPaysHbar ? amountIn / price : amountIn * price, dec);
+  }
   const line = q.lines[other];
   const ref = q.market[other];
   if (!line || !(ref > 0)) throw new Error(`no quote for ${other}`);
   const l = effLine(line);
-  return userPaysHbar ? ref * (1 + l.askBps / 1e4) : ref * (1 - l.bidBps / 1e4);
+  if (q.flatOff?.includes(other)) l.flat = 0;
+  const c = ref * (1 + l.skewBps / 1e4);
+  const x = q.pos?.[other] ?? 0;
+  const out = userPaysHbar
+    ? curveGinv(curveG(x, c, l) + amountIn / (1 + l.askBps / 1e4), c, l) - x
+    : (curveG(x, c, l) - curveG(x - amountIn, c, l)) * (1 - l.bidBps / 1e4);
+  return Number.isFinite(out) && out > 0 ? units(out, dec) : 0n;
 }
 
-/** Amount that the user gets. Rounds down, in favour of the pool. */
-export function quoteOut(leg: Leg, q: QuoteCtx): bigint {
-  const price = sidePrice(leg, q);
-  const amountIn = whole(leg.amountIn, decimalsOf(leg.sell, q.tokens));
-  const out = leg.sell === HBAR ? amountIn / price : amountIn * price;
-  return units(out, decimalsOf(leg.buy, q.tokens));
+/** SaucerSwap V1 pool reserves, whole units. */
+export type Pools = Record<string, { hbar: number; token: number }>;
+
+/** What SaucerSwap V1 gives for amountIn whole units (fee 0.3%). */
+export function saucerOut(p: { hbar: number; token: number }, userPaysHbar: boolean, amountIn: number): number {
+  const a = amountIn * 0.997;
+  return userPaysHbar ? (p.token * a) / (p.hbar + a) : (p.hbar * a) / (p.token + a);
 }
