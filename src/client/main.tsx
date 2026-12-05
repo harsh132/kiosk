@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { PrivateKey, Transaction } from "@hiero-ledger/sdk";
-import { HBAR, SHARE, decimalsOf, effLine, quoteOut, units, whole, type Sheet, type Token } from "../core/desk.ts";
+import { HBAR, SHARE, decimalsOf, effLine, quoteOut, saucerOut, units, whole, type Line, type Sheet, type Token } from "../core/desk.ts";
 import "./style.css";
 
 type Event = { t: number; kind: string; text: string; tx?: string };
@@ -19,7 +19,8 @@ type Desk = {
   rules: Record<string, number>;
   timing: { sampleS: number; requoteS: number; sheetTtlS: number };
   model: "on" | "off";
-  used: { buy: Record<string, number>; sell: Record<string, number> };
+  curves: { live: boolean; seq: number; lines: Record<string, Line>; pos: Record<string, number>; flatOff: string[] };
+  pools: Record<string, { hbar: number; token: number }>;
   market: Record<string, number>;
   balances: Record<string, number>;
   valueHbar: number;
@@ -139,32 +140,33 @@ function storedWallet(): Wallet | null {
   }
 }
 
-/** Prices and the room that a sheet has left for one token. The guard applies the same limits. */
-function lineOf(desk: Desk, sheet: Sheet | undefined, t: Token) {
-  const raw = sheet?.lines[t.symbol];
-  const ref = desk.market[t.symbol];
-  if (!raw || !(ref > 0)) return null;
-  const l = effLine(raw);
-  const scale = 10 ** t.decimals;
-  return {
-    ref,
-    bidBps: l.bidBps,
-    askBps: l.askBps,
-    bid: ref * (1 - l.bidBps / 1e4),
-    ask: ref * (1 + l.askBps / 1e4),
-    buyLeft: Math.max(0, Math.min(l.maxBuy, desk.rules.maxLineFrac * desk.balances[t.symbol]) - (desk.used.buy[t.symbol] ?? 0) / scale),
-    sellLeft: Math.max(0, l.maxSell - (desk.used.sell[t.symbol] ?? 0) / scale),
-  };
-}
-
-/** The estimate uses the same function as the desk. The desk gives the final amount in the quote. */
-function estimate(desk: Desk, lines: Sheet["lines"], sell: string, buy: string, amount: number): number {
+/** The estimate uses the same function and the same curves as the desk. The desk gives the final amount in the quote. */
+function estimate(desk: Desk, sell: string, buy: string, amount: number): number {
   if (!(amount > 0)) return 0;
   try {
-    return whole(quoteOut({ sell, buy, amountIn: units(amount, decimalsOf(sell, desk.tokens)) }, { market: desk.market, lines, nav: desk.nav, tokens: desk.tokens }), decimalsOf(buy, desk.tokens));
+    return whole(quoteOut({ sell, buy, amountIn: units(amount, decimalsOf(sell, desk.tokens)) }, { ...desk.curves, market: desk.market, nav: desk.nav, tokens: desk.tokens }), decimalsOf(buy, desk.tokens));
   } catch {
     return 0;
   }
+}
+
+/** The curve that prices one token now. bid and ask: the price of a small trade (1 ℏ) at the current position. */
+function lineOf(desk: Desk, t: Token) {
+  const raw = desk.curves.lines[t.symbol];
+  const ref = desk.market[t.symbol];
+  if (!raw || !(ref > 0)) return null;
+  const l = effLine(raw);
+  const got = estimate(desk, HBAR, t.symbol, 1);
+  const paid = estimate(desk, t.symbol, HBAR, 1 / ref);
+  return {
+    ref,
+    center: ref * (1 + l.skewBps / 1e4),
+    l,
+    flatOn: !desk.curves.flatOff.includes(t.symbol) && l.flat > 0,
+    pos: desk.curves.pos[t.symbol] ?? 0,
+    ask: got > 0 ? 1 / got : 0,
+    bid: paid * ref,
+  };
 }
 
 /** Quote, sign in the browser, send. The same path for token swaps and for shares. */
@@ -441,7 +443,7 @@ const maxOf = (have: number, symbol: string) => String(Math.max(0, Math.floor((s
 
 function SwapView(p: P) {
   const { desk, wallet, bal } = p;
-  const sheet = p.left > 0 ? p.sheet : undefined; // only a sheet in force gives prices
+  const sheet = p.left > 0 ? p.sheet : undefined; // the sheet in force; without one the desk trades on a wide safety curve
   const [other, setOther] = useState(() => (desk.tokens.find((t) => t.symbol === "USDC") ?? desk.tokens[0]).symbol);
   const [payHbar, setPayHbar] = useState(true);
   const [amount, setAmount] = useState("2");
@@ -450,30 +452,27 @@ function SwapView(p: P) {
 
   const sell = payHbar ? HBAR : other;
   const buy = payHbar ? other : HBAR;
-  const side = payHbar ? "buy" : "sell";
   const a = Number(amount);
-  const line = lineOf(desk, sheet, desk.tokens.find((t) => t.symbol === other)!);
-  const room = line ? (payHbar ? line.buyLeft : line.sellLeft) : 0;
-  const out = line ? estimate(desk, sheet!.lines, sell, buy, a) : 0;
+  const line = lineOf(desk, desk.tokens.find((t) => t.symbol === other)!);
+  const out = line ? estimate(desk, sell, buy, a) : 0;
+  const pool = desk.pools[other];
+  const saucer = pool && a > 0 ? saucerOut(pool, payHbar, a) : 0;
+  const small = line ? (payHbar ? line.ask : line.bid) : 0; // ℏ for one token on a small trade
+  const yours = out > 0 ? (payHbar ? a / out : out / a) : 0; // ℏ for one token on this trade
+  const impact = small > 0 && yours > 0 ? Math.abs(yours / small - 1) * 100 : 0;
 
   let label = "Swap";
   let warn = "";
   if (!wallet) label = p.making ? "Making a wallet…" : "Get a demo wallet";
   else if (trade.state.kind === "busy") label = "Working…";
-  else if (!sheet) {
-    label = "Waiting for the agent";
-    warn = p.sheet ? "The sheet expired. The agent publishes a new one in a moment." : "Token trades start when the agent publishes its first sheet.";
-  } else if (!line) {
-    label = "Closed on this sheet";
-    warn = `Sheet #${sheet.seq} has no price for ${other}.`;
-  } else if (room <= 0) {
-    label = "Closed on this sheet";
-    warn = `Sheet #${sheet.seq} has no ${other} left to ${side}.${payHbar && line.sellLeft > 0 ? ` You can sell ${other} to the desk.` : ""}`;
+  else if (!line) {
+    label = "No price now";
+    warn = `The desk has no reference price for ${other} now.`;
   } else if (!(a > 0)) label = "Enter an amount";
-  else if ((payHbar ? out : a) > room) {
-    label = "Over the limit of this sheet";
-    warn = `Sheet #${sheet.seq} has ${num(room, 4)} ${other} left to ${side}. The agent sets new limits with each sheet.`;
-  } else if (bal && a > bal[sell]) label = `Not enough ${sell}`;
+  else if (bal && a > bal[sell]) label = `Not enough ${sell}`;
+  else if (!(out > 0)) label = "Amount too small";
+  else if (payHbar && out > desk.balances[other]) label = `The pool has too little ${other}`;
+  if (label === "Swap" && !desk.curves.live) warn = "No sheet is in force. The desk trades on a wide safety curve until the agent publishes the next one.";
   const ready = label === "Swap";
 
   const edit = (f: () => void) => {
@@ -485,9 +484,8 @@ function SwapView(p: P) {
       value={other}
       onPick={(s) => edit(() => setOther(s))}
       rows={desk.tokens.map((t) => {
-        const l = lineOf(desk, sheet, t);
-        const left = l ? (payHbar ? l.buyLeft : l.sellLeft) : 0;
-        return { symbol: t.symbol, price: l ? (payHbar ? l.ask : l.bid) : undefined, note: left > 0 ? undefined : sheet ? "Closed on this sheet" : "No price now", bal: bal?.[t.symbol] };
+        const l = lineOf(desk, t);
+        return { symbol: t.symbol, price: l ? (payHbar ? l.ask : l.bid) : undefined, note: l ? undefined : "No price now", bal: bal?.[t.symbol] };
       })}
     />
   );
@@ -534,7 +532,7 @@ function SwapView(p: P) {
           <details className="more">
             <summary>
               <span>
-                1 {other} = {fix(payHbar ? line.ask : line.bid, 6)} ℏ
+                1 {other} = {fix(yours || small, 6)} ℏ
               </span>
               <span>
                 Details <Chev />
@@ -546,12 +544,16 @@ function SwapView(p: P) {
                 <dd>{fix(line.ref, 6)} ℏ</dd>
               </div>
               <div>
-                <dt>The agent's spread</dt>
-                <dd>{payHbar ? `+${num(line.askBps, 1)}` : `−${num(line.bidBps, 1)}`} bps</dd>
+                <dt>The agent's fee</dt>
+                <dd>{payHbar ? `+${num(line.l.askBps, 1)}` : `−${num(line.l.bidBps, 1)}`} bps</dd>
               </div>
               <div>
-                <dt>Left on this sheet</dt>
-                <dd>{room > 0 ? `${fix(room)} ${other} to ${side}` : "Closed"}</dd>
+                <dt>Price impact</dt>
+                <dd>{out > 0 ? `${fix(impact)}%` : "–"}</dd>
+              </div>
+              <div>
+                <dt>SaucerSwap would give</dt>
+                <dd>{saucer > 0 ? `${num(saucer, 6)} ${buy}${out > 0 ? ` · ${out >= saucer ? "+" : "−"}${fix(Math.abs(out / saucer - 1) * 100)}% here` : ""}` : "–"}</dd>
               </div>
               <div>
                 <dt>Network fee</dt>
@@ -573,15 +575,15 @@ function SwapView(p: P) {
       <aside className="said">
         <i className="ava" aria-hidden="true" />
         <div>
-          <p className="who">{sheet ? `${sheet.by === "llm" ? "The agent" : "The agent's fixed rule"} set these prices ${ago(p.now - sheet.ts)} ago` : p.sheet ? `Sheet #${p.sheet.seq} expired` : "No quote sheet yet"}</p>
-          <p>{sheet ? sheet.why : p.sheet ? "The agent publishes a new sheet in a moment. Shares stay open: you can buy and redeem them without a sheet." : "The agent writes its first sheet in its first minute."}</p>
+          <p className="who">{sheet ? `${sheet.by === "llm" ? "The agent" : "The agent's fixed rule"} set these curves ${ago(p.now - sheet.ts)} ago` : p.sheet ? `Sheet #${p.sheet.seq} expired` : "No quote sheet yet"}</p>
+          <p>{sheet ? sheet.why : "Until the agent publishes its next sheet, the desk trades on a wide safety curve. Shares stay open."}</p>
           <a className="link" href="#/agent">
             See its decisions
           </a>
         </div>
       </aside>
 
-      {sheet && (
+      {Object.keys(desk.curves.lines).length > 0 && (
         <div className="list">
           <div className="list-head">
             <span>Prices in ℏ</span>
@@ -589,7 +591,7 @@ function SwapView(p: P) {
             <span>Desk buys at</span>
           </div>
           {desk.tokens.map((t) => {
-            const l = lineOf(desk, sheet, t);
+            const l = lineOf(desk, t);
             return (
               l && (
                 <button
@@ -626,7 +628,7 @@ function InvestView(p: P) {
   const sell = buying ? HBAR : SHARE;
   const buy = buying ? SHARE : HBAR;
   const a = Number(amount);
-  const out = estimate(desk, {}, sell, buy, a);
+  const out = estimate(desk, sell, buy, a);
   const fee = `${desk.rules.feeBps / 100}%`;
   const held = bal?.[SHARE] ?? 0;
   const assets = [HBAR, ...desk.tokens.map((t) => t.symbol)];
@@ -863,7 +865,7 @@ function PoolView(p: P) {
 
 function AgentView(p: P) {
   const { desk, sheet, sheets } = p;
-  const room = (v: number) => (v > 0 ? fix(v) : <span className="shut">closed</span>);
+  const off = <span className="shut">off</span>;
   const act = (e: Event, i: number) => (
     <li key={i} className={`k-${e.kind}`}>
       <time>{clock(e.t)}</time>
@@ -878,7 +880,7 @@ function AgentView(p: P) {
       <div className="intro">
         <h1>The agent</h1>
         <p>
-          Each few minutes it reads the market and publishes a quote sheet on <Out href={`${desk.hashscan}/topic/${desk.topic}`}>HCS topic {desk.topic}</Out>. It sets spreads, limits and targets. It does not touch a transaction.
+          Each few minutes it reads the market and publishes a quote sheet on <Out href={`${desk.hashscan}/topic/${desk.topic}`}>HCS topic {desk.topic}</Out>. It shapes a price curve for each token: fees, center, flat zone and depth. It does not touch a transaction.
           {desk.model === "off" && " The model is off now, so a fixed rule writes the sheets."}
         </p>
       </div>
@@ -909,13 +911,13 @@ function AgentView(p: P) {
                     <th>Desk buys at</th>
                     <th>Reference</th>
                     <th>Desk sells at</th>
-                    <th>You can buy</th>
-                    <th>You can sell</th>
+                    <th>Flat zone</th>
+                    <th>Depth, buy / sell</th>
                   </tr>
                 </thead>
                 <tbody>
                   {desk.tokens.map((t) => {
-                    const l = lineOf(desk, sheet, t);
+                    const l = lineOf(desk, t);
                     return (
                       l && (
                         <tr key={t.symbol}>
@@ -927,7 +929,7 @@ function AgentView(p: P) {
                           </td>
                           <td>
                             {fix(l.bid, 6)}
-                            <small>−{num(l.bidBps, 1)} bps</small>
+                            <small>−{num(l.l.bidBps, 1)} bps</small>
                           </td>
                           <td>
                             {fix(l.ref, 6)}
@@ -935,10 +937,16 @@ function AgentView(p: P) {
                           </td>
                           <td>
                             {fix(l.ask, 6)}
-                            <small>+{num(l.askBps, 1)} bps</small>
+                            <small>+{num(l.l.askBps, 1)} bps</small>
                           </td>
-                          <td>{p.left > 0 ? room(l.buyLeft) : room(0)}</td>
-                          <td>{p.left > 0 ? room(l.sellLeft) : room(0)}</td>
+                          <td>
+                            {l.flatOn ? fix(l.l.flat) : off}
+                            <small>{l.l.skewBps ? `center ${l.l.skewBps > 0 ? "+" : "−"}${num(Math.abs(l.l.skewBps), 1)} bps` : "center at reference"}</small>
+                          </td>
+                          <td>
+                            {fix(l.l.tAsk)} / {fix(l.l.tBid)}
+                            <small>users {l.pos >= 0 ? "bought" : "sold"} {fix(Math.abs(l.pos))} net</small>
+                          </td>
                         </tr>
                       )
                     );
@@ -946,7 +954,10 @@ function AgentView(p: P) {
                 </tbody>
               </table>
             </div>
-            <p className="sub">Prices are ℏ for one token. The reference is the SaucerSwap testnet pool, read again for each swap. The limits are for this sheet.</p>
+            <p className="sub">
+              Prices are ℏ for one token on a small trade. The reference is the SaucerSwap testnet pool, read again for each swap. Amounts are tokens. A larger trade moves along the curve and pays more.
+              {!desk.curves.live && " No sheet is in force now: these are the wide safety curves."}
+            </p>
           </>
         )}
       </div>
@@ -984,12 +995,15 @@ function AgentView(p: P) {
           <li>
             Each price is at least {desk.rules.minSideBps} bps away from the reference, and a round trip costs at least {desk.rules.minRoundTripBps} bps.
           </li>
-          <li>One sheet offers at most {desk.rules.maxLineFrac * 100}% of an inventory.</li>
+          <li>
+            The curve center stays within {desk.rules.maxSkewBps} bps of the reference. The flat zone switches off when the reference leaves the band of the sheet.
+          </li>
+          <li>News from a web search can only make the curves safer: higher fees, less depth, a smaller flat zone.</li>
           <li>The pool keeps at least {desk.rules.minHbarFrac * 100}% of its value in HBAR for redemptions.</li>
           <li>
             A hedge trade goes only to the SaucerSwap router, is at most {desk.rules.maxRebalanceFrac * 100}% of the pool, with at most {desk.rules.maxSlippageBps / 100}% slippage.
           </li>
-          <li>A sheet stops after {desk.timing.sheetTtlS / 60} minutes. If the agent stops, token trades stop. Redemptions continue.</li>
+          <li>A sheet stops after {desk.timing.sheetTtlS / 60} minutes. If the agent stops, the desk trades on wide safety curves ({desk.rules.fallbackSideBps} bps each side). Redemptions continue.</li>
           <li>
             Shares are bought and redeemed at the pool value of that moment, with a {desk.rules.feeBps / 100}% fee that stays in the pool.
           </li>
