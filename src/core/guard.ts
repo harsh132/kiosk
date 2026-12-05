@@ -6,15 +6,14 @@ import {
   HBAR_DEC,
   RULES,
   SHARE,
-  decimalsOf,
-  effLine,
+  fallbackLine,
   poolValue,
   quoteOut,
   shareNav,
-  units,
   whole,
   type Balances,
   type Leg,
+  type Line,
   type Market,
   type Sheet,
   type Token,
@@ -23,7 +22,7 @@ import {
 /** One line of a transfer transaction. asset is "HBAR" or a token ID. */
 export type Transfer = { account: string; asset: string; amount: bigint };
 
-/** Amounts already traded against one sheet, in smallest token units. */
+/** Amounts traded on the curves of one sheet, in smallest token units. seq 0 = the fallback curves. */
 export type Used = { seq: number; buy: Record<string, bigint>; sell: Record<string, bigint> };
 
 export type GuardCtx = {
@@ -39,10 +38,36 @@ export type GuardCtx = {
 };
 
 export type SwapVerdict =
-  | { ok: true; user: string; leg: Leg; out: bigint; token: string | null; side: "buy" | "sell" | "deposit" | "redeem" }
+  | { ok: true; user: string; leg: Leg; out: bigint; token: string | null; side: "buy" | "sell" | "deposit" | "redeem"; seq: number }
   | { ok: false; reason: string };
 
 const no = (reason: string): SwapVerdict => ({ ok: false, reason });
+
+/**
+ * The curves that price token trades now. A live sheet gives its own curves. Without one, each token gets
+ * a wide fallback curve from the balances, so the desk keeps trading at worse prices instead of refusing.
+ */
+export function activeCurves(c: Pick<GuardCtx, "sheet" | "now" | "tokens" | "market" | "bal" | "used">) {
+  const s = c.sheet;
+  const live = !!s && s.v === 2 && c.now - s.ts <= Math.min(s.ttl, RULES.maxSheetAgeS) * 1000;
+  const seq = live ? s!.seq : 0;
+  const lines: Record<string, Line> = {};
+  const pos: Record<string, number> = {};
+  const flatOff: string[] = [];
+  const value = poolValue(c.bal, c.market, c.tokens);
+  const spareHbar = Math.max(0, whole(c.bal[HBAR] ?? 0n, HBAR_DEC) - RULES.minHbarFrac * value);
+  for (const t of c.tokens) {
+    const ref = c.market[t.symbol];
+    if (!(ref > 0)) continue;
+    const l = live ? s!.lines[t.symbol] : fallbackLine(whole(c.bal[t.symbol] ?? 0n, t.decimals), spareHbar, ref);
+    if (!l) continue;
+    lines[t.symbol] = l;
+    const was = live ? s!.ref[t.symbol] : 0;
+    if (!was || Math.abs(ref / was - 1) * 1e4 > (l.bandBps || 0)) flatOff.push(t.symbol);
+    pos[t.symbol] = c.used.seq === seq ? whole((c.used.buy[t.symbol] ?? 0n) - (c.used.sell[t.symbol] ?? 0n), t.decimals) : 0;
+  }
+  return { live, seq, lines, pos, flatOff };
+}
 
 /** Checks a swap between one user and the pool. All rules are here. */
 export function checkSwap(transfers: Transfer[], c: GuardCtx): SwapVerdict {
@@ -77,12 +102,11 @@ export function checkSwap(transfers: Transfer[], c: GuardCtx): SwapVerdict {
   const other = leg.sell === HBAR ? leg.buy : leg.sell;
   const isShare = other === SHARE;
 
-  // Token trades need a live sheet. Deposits and redemptions do not, so investors can always exit.
+  // A sudden move of the reference pool can be an attack on its price. Wait for the next sample.
+  // There is no size limit: a large order moves along the curve and gets a worse price.
+  const curves = activeCurves(c);
   if (!isShare) {
-    if (!c.sheet) return no("the desk has no quote sheet");
-    if (c.now - c.sheet.ts > Math.min(c.sheet.ttl, RULES.maxSheetAgeS) * 1000) return no("the quote sheet is too old");
-    if (!c.sheet.lines[other]) return no(`${other} is not on the sheet`);
-    // A sudden move of the reference pool can be an attack on its price. Wait for the next sample.
+    if (!curves.lines[other]) return no(`${other} is not on the sheet`);
     const was = c.anchor?.[other];
     if (was && Math.abs(c.market[other] / was - 1) * 1e4 > RULES.maxJumpBps) return no(`the ${other} reference price jumped, the desk waits`);
   }
@@ -91,46 +115,38 @@ export function checkSwap(transfers: Transfer[], c: GuardCtx): SwapVerdict {
   let fair: bigint;
   try {
     const nav = shareNav(leg.sell === HBAR ? "deposit" : "redeem", c.bal, c.market, c.tokens, c.anchor);
-    fair = quoteOut(leg, { market: c.market, lines: c.sheet?.lines ?? {}, nav, tokens: c.tokens });
+    fair = quoteOut(leg, { market: c.market, lines: curves.lines, pos: curves.pos, flatOff: curves.flatOff, nav, tokens: c.tokens });
   } catch (e) {
     return no((e as Error).message);
   }
-  if (poolGives.amount * 10_000n > fair * BigInt(10_000 + RULES.priceTolBps)) return no("the price moved, get a new quote");
+  if (fair <= 0n || poolGives.amount * 10_000n > fair * BigInt(10_000 + RULES.priceTolBps)) return no("the price moved, get a new quote");
 
   const have = c.bal[poolGives.symbol] ?? 0n;
   const hbarAfter = (c.bal[HBAR] ?? 0n) + (leg.sell === HBAR ? leg.amountIn : -poolGives.amount);
 
   if (isShare) {
-    if (leg.buy === SHARE) return poolGives.amount <= have ? { ok: true, user, leg, out: poolGives.amount, token: null, side: "deposit" } : no("no shares remain");
+    if (leg.buy === SHARE) return poolGives.amount <= have ? { ok: true, user, leg, out: poolGives.amount, token: null, side: "deposit", seq: curves.seq } : no("no shares remain");
     if (hbarAfter < RULES.feeBufferTinybar) return no("the pool has too little HBAR now, try a smaller amount");
-    return { ok: true, user, leg, out: poolGives.amount, token: null, side: "redeem" };
+    return { ok: true, user, leg, out: poolGives.amount, token: null, side: "redeem", seq: curves.seq };
   }
-
-  const line = effLine(c.sheet!.lines[other]);
-  const used = c.used.seq === c.sheet!.seq ? c.used : { seq: c.sheet!.seq, buy: {}, sell: {} };
-  const dec = decimalsOf(other, c.tokens);
 
   if (leg.buy === other) {
     // The user buys the token from the pool.
-    const cap = (c.bal[other] ?? 0n) * BigInt(Math.round(RULES.maxLineFrac * 1e4)) / 10_000n;
-    const limit = units(line.maxBuy, dec) < cap ? units(line.maxBuy, dec) : cap;
-    if ((used.buy[other] ?? 0n) + poolGives.amount > limit) return no(`over the buy limit for ${other}`);
     if (poolGives.amount > have) return no(`the pool has too little ${other}`);
-    return { ok: true, user, leg, out: poolGives.amount, token: other, side: "buy" };
+    return { ok: true, user, leg, out: poolGives.amount, token: other, side: "buy", seq: curves.seq };
   }
 
   // The user sells the token to the pool. The pool pays HBAR.
-  if ((used.sell[other] ?? 0n) + leg.amountIn > units(line.maxSell, dec)) return no(`over the sell limit for ${other}`);
   const value = poolValue(c.bal, c.market, c.tokens);
-  if (whole(hbarAfter, HBAR_DEC) < RULES.minHbarFrac * value) return no("the pool must keep an HBAR reserve");
-  return { ok: true, user, leg, out: poolGives.amount, token: other, side: "sell" };
+  if (whole(hbarAfter, HBAR_DEC) < RULES.minHbarFrac * value) return no("the pool must keep an HBAR reserve, try a smaller amount");
+  return { ok: true, user, leg, out: poolGives.amount, token: other, side: "sell", seq: curves.seq };
 }
 
-/** Records a passed swap against the sheet limits. Call it before any await. sign -1n takes it back. */
-export function reserve(used: Used, sheet: Sheet | null, v: Extract<SwapVerdict, { ok: true }>, sign: 1n | -1n = 1n): Used {
-  if (!sheet || !v.token || (v.side !== "buy" && v.side !== "sell")) return used;
-  if (sign < 0n && used.seq !== sheet.seq) return used; // a new sheet already reset the counters
-  const u: Used = used.seq === sheet.seq ? { seq: used.seq, buy: { ...used.buy }, sell: { ...used.sell } } : { seq: sheet.seq, buy: {}, sell: {} };
+/** Moves the desk position on the curve after a passed swap. Call it before any await. sign -1n takes it back. */
+export function reserve(used: Used, v: Extract<SwapVerdict, { ok: true }>, sign: 1n | -1n = 1n): Used {
+  if (!v.token || (v.side !== "buy" && v.side !== "sell")) return used;
+  if (sign < 0n && used.seq !== v.seq) return used; // a new sheet already reset the position
+  const u: Used = used.seq === v.seq ? { seq: used.seq, buy: { ...used.buy }, sell: { ...used.sell } } : { seq: v.seq, buy: {}, sell: {} };
   if (v.side === "buy") u.buy[v.token] = (u.buy[v.token] ?? 0n) + sign * v.out;
   else u.sell[v.token] = (u.sell[v.token] ?? 0n) + sign * v.leg.amountIn;
   return u;
