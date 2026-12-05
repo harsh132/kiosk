@@ -13,7 +13,7 @@ import {
   TransferTransaction,
 } from "@hiero-ledger/sdk";
 import { NET, TOKENS } from "./config.ts";
-import { HBAR, SHARE, type Balances, type Leg, type Market, type Token } from "./core/desk.ts";
+import { HBAR, SHARE, type Balances, type Leg, type Market, type Pools, type Token } from "./core/desk.ts";
 import { checkHedge, checkSwap, decodeRouterCall, evmAddress, type GuardCtx, type HedgeCtx, type SwapVerdict, type Transfer } from "./core/guard.ts";
 import type { Hedge } from "./core/policy.ts";
 
@@ -36,14 +36,17 @@ async function reserves(mirror: string, pair: string): Promise<[bigint, bigint]>
 
 const price = (hbar: bigint, token: bigint, dec: number) => Number(hbar) / 1e8 / (Number(token) / 10 ** dec);
 
-/** Reference prices: HBAR for one token on SaucerSwap testnet. */
-export async function refPrices(): Promise<Market> {
-  const out: Market = {};
+/** Reference prices (HBAR for one token) and pool reserves on SaucerSwap testnet. */
+export async function refPools(): Promise<{ market: Market; pools: Pools }> {
+  const market: Market = {};
+  const pools: Pools = {};
   await Promise.all(TOKENS.map(async (t) => {
     const [r0, r1] = await reserves(NET.mirror, t.pair);
-    out[t.symbol] = t.hbarIsToken0 ? price(r0, r1, t.decimals) : price(r1, r0, t.decimals);
+    const [h, k] = t.hbarIsToken0 ? [r0, r1] : [r1, r0];
+    market[t.symbol] = price(h, k, t.decimals);
+    pools[t.symbol] = { hbar: Number(h) / 1e8, token: Number(k) / 10 ** t.decimals };
   }));
-  return out;
+  return { market, pools };
 }
 
 /** Risk signal: HBAR for one token on SaucerSwap mainnet. A failure returns an empty object. */

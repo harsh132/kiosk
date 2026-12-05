@@ -4,16 +4,18 @@
 import { Agent, getAgentByName } from "agents";
 import { AccountCreateTransaction, Client, Hbar, PrivateKey, PublicKey, TopicMessageSubmitTransaction, Transaction, TransactionId, TransferTransaction } from "@hiero-ledger/sdk";
 import { DEFAULT_TARGETS, NET, TIMING, TOKENS } from "./config.ts";
-import { GuardError, accountView, buildHedge, buildSwap, guardCheck, hashscanTx, makeGuard, poolClient, refPrices, send, signalPrices, tokenList, type GuardInput } from "./chain.ts";
-import { HBAR, HBAR_DEC, RULES, SHARE, SHARE_DEC, SHARE_SUPPLY, decimalsOf, navPerShare, poolValue, quoteOut, shareNav, units, whole, type Balances, type Leg, type Market, type Sheet } from "./core/desk.ts";
-import { reserve, type Used } from "./core/guard.ts";
-import { planHedge, rulePolicy, snapshot, toSheet, type Sample } from "./core/policy.ts";
-import { llmDecide } from "./llm.ts";
+import { GuardError, accountView, buildHedge, buildSwap, guardCheck, hashscanTx, makeGuard, poolClient, refPools, send, signalPrices, tokenList, type GuardInput } from "./chain.ts";
+import { HBAR, HBAR_DEC, RULES, SHARE, SHARE_DEC, SHARE_SUPPLY, decimalsOf, navPerShare, poolValue, quoteOut, shareNav, units, whole, type Balances, type Leg, type Market, type Pools, type Sheet } from "./core/desk.ts";
+import { activeCurves, reserve, type Used } from "./core/guard.ts";
+import { cautious, planHedge, rulePolicy, snapshot, toSheet, type Sample } from "./core/policy.ts";
+import { llmDecide, searchNews } from "./llm.ts";
 
 const FAUCET = { hbar: 15, perDay: 12 }; // demo wallets
 const MIN_HEDGE_HBAR = 5; // a smaller hedge costs more gas than it is worth
+const NEWS = { movePct: 2, trendPct: 5, everyS: 1800 }; // a web search only after a large move, at most this often
 
-type Event = { t: number; kind: "sheet" | "swap" | "hedge" | "refused" | "error"; text: string; tx?: string };
+type Event = { t: number; kind: "sheet" | "swap" | "hedge" | "refused" | "error" | "news"; text: string; tx?: string };
+type Fresh = { market: Market; bal: Balances; pools: Pools };
 type DeskState = {
   sheet: Sheet | null;
   sheetTx: string | null;
@@ -48,6 +50,7 @@ export class Desk extends Agent<Env, DeskState> {
   #client?: Client;
   #guard?: ReturnType<typeof makeGuard>;
   #view?: { t: number; data: Record<string, unknown> };
+  #newsAt = 0;
 
   async onStart() {
     await this.scheduleEvery(TIMING.sampleS, "tick"); // safe to call again: the same schedule is not added twice
@@ -78,11 +81,11 @@ export class Desk extends Agent<Env, DeskState> {
   }
 
   /** Reference prices and pool balances, read now. Each guard decision uses fresh data. */
-  async #fresh(): Promise<{ market: Market; bal: Balances }> {
-    const [market, pool] = await Promise.all([refPrices(), accountView(this.env.POOL_ID, this.env.SHARE_ID)]);
-    return { market, bal: pool.bal };
+  async #fresh(): Promise<Fresh> {
+    const [ref, pool] = await Promise.all([refPools(), accountView(this.env.POOL_ID, this.env.SHARE_ID)]);
+    return { ...ref, bal: pool.bal };
   }
-  #guardInput(f: { market: Market; bal: Balances }): GuardInput {
+  #guardInput(f: Fresh): GuardInput {
     return {
       topicId: this.env.TOPIC_ID,
       swap: {
@@ -108,7 +111,7 @@ export class Desk extends Agent<Env, DeskState> {
     try {
       const [main, f] = await Promise.all([signalPrices(), this.#fresh()]);
       const now = Date.now();
-      const trigger = this.#trigger(f.market, now);
+      const trigger = this.#trigger(f, now);
       const nav = navPerShare(f.bal, f.market, tokenList());
       this.#patch({ samples: [...this.state.samples, { t: now, test: f.market, main, nav }].slice(-TIMING.maxSamples) });
       if (trigger) await this.requote(trigger, f);
@@ -121,36 +124,54 @@ export class Desk extends Agent<Env, DeskState> {
   }
 
   /** Why the agent must write a new sheet now, or null. */
-  #trigger(market: Market, now: number): string | null {
+  #trigger(f: Fresh, now: number): string | null {
     const s = this.state.sheet;
-    if (!s) return "first sheet";
+    if (!s || s.v !== 2) return "first sheet";
     if (this.#dirty) return "the pool inventory changed";
-    const used = this.#used;
+    const c = activeCurves(this.#guardInput(f).swap);
     for (const t of TOKENS) {
       const line = s.lines[t.symbol];
       if (!line) continue;
-      const move = market[t.symbol] / s.ref[t.symbol] - 1;
+      const move = f.market[t.symbol] / s.ref[t.symbol] - 1;
       if (Math.abs(move) > 0.01) return `${t.symbol} reference price moved ${(move * 100).toFixed(2)}% since the last sheet`;
-      if (used.seq !== s.seq) continue;
-      if (line.maxBuy > 0 && whole(used.buy[t.symbol] ?? 0n, t.decimals) >= 0.8 * line.maxBuy) return `users took most of the ${t.symbol} buy limit`;
-      if (line.maxSell > 0 && whole(used.sell[t.symbol] ?? 0n, t.decimals) >= 0.8 * line.maxSell) return `users took most of the ${t.symbol} sell limit`;
+      const x = c.pos[t.symbol] ?? 0;
+      const room = line.flat + (x >= 0 ? line.tAsk : line.tBid);
+      if (c.live && room > 0 && Math.abs(x) > 0.5 * room) return `users pushed the ${t.symbol} curve past half its depth`;
     }
     return now - s.ts >= TIMING.requoteS * 1000 ? "timer" : null;
   }
 
   /** The decision: snapshot, model (or the fixed rule), clamp, publish on HCS, then use the sheet. */
-  async requote(trigger: string, f?: { market: Market; bal: Balances }): Promise<Result> {
+  async requote(trigger: string, f?: Fresh): Promise<Result> {
     this.#dirty = false;
     const tokens = tokenList();
     f ??= await this.#fresh();
-    const snap = snapshot({ tokens, bal: f.bal, market: f.market, samples: this.state.samples, sheet: this.state.sheet, used: this.#used, now: Date.now(), defaultTargets: DEFAULT_TARGETS });
+    const curves = activeCurves(this.#guardInput(f).swap);
+    const snap = snapshot({ tokens, bal: f.bal, market: f.market, samples: this.state.samples, sheet: this.state.sheet, curves, pools: f.pools, now: Date.now(), defaultTargets: DEFAULT_TARGETS });
     const baseline = rulePolicy(snap, DEFAULT_TARGETS);
 
     let decision = baseline;
     let by: Sheet["by"] = "rule";
-    if (this.env.ANTHROPIC_API_KEY) {
+    const key = this.env.ANTHROPIC_API_KEY;
+    if (key) {
+      const ask = { apiKey: key, model: (this.env as { LLM_MODEL?: string }).LLM_MODEL };
+      // A web search only when a price moved a lot. News can only make the desk more careful (see cautious()).
+      let news: string | undefined;
+      const moves = snap.tokens.flatMap((t) =>
+        Math.abs(t.priceChangePct) >= NEWS.movePct || Math.abs(t.signalTrendPct) >= NEWS.trendPct ? [`${t.symbol} price in HBAR ${t.priceChangePct}% on testnet since the last sheet, ${t.signalTrendPct}% on mainnet in the last ${Math.round(snap.samples * TIMING.sampleS / 60)} min`] : [],
+      );
+      if (moves.length && Date.now() - this.#newsAt > NEWS.everyS * 1000) {
+        this.#newsAt = Date.now();
+        try {
+          news = await searchNews({ ...ask, moves });
+          this.#log("news", `searched the web after a price move (${moves.join("; ")}): ${news.slice(0, 300)}`);
+        } catch (e) {
+          this.#log("error", `news search failed: ${message(e)}`);
+        }
+      }
       try {
-        decision = await llmDecide({ apiKey: this.env.ANTHROPIC_API_KEY, model: (this.env as { LLM_MODEL?: string }).LLM_MODEL, snap, baseline, trigger });
+        decision = await llmDecide({ ...ask, snap, baseline, trigger, news });
+        if (news) decision = cautious(decision, baseline);
         by = "llm";
       } catch (e) {
         this.#log("error", `model not available, the fixed rule decides: ${message(e)}`);
@@ -174,7 +195,7 @@ export class Desk extends Agent<Env, DeskState> {
   }
 
   /** One trade on SaucerSwap toward the target weights of the sheet. */
-  async #hedge(f: { market: Market; bal: Balances }) {
+  async #hedge(f: Fresh) {
     const sheet = this.state.sheet;
     if (!sheet) return;
     const h = planHedge({ tokens: tokenList(), bal: f.bal, market: f.market, targets: sheet.targets });
@@ -215,7 +236,7 @@ export class Desk extends Agent<Env, DeskState> {
     let out: bigint;
     try {
       const nav = shareNav(sell === HBAR ? "deposit" : "redeem", f.bal, f.market, tokens, this.state.samples.at(-1)?.test);
-      out = quoteOut(leg, { market: f.market, lines: this.state.sheet?.lines ?? {}, nav, tokens });
+      out = quoteOut(leg, { ...activeCurves(this.#guardInput(f).swap), market: f.market, nav, tokens });
     } catch (e) {
       return fail(409, message(e));
     }
@@ -253,8 +274,8 @@ export class Desk extends Agent<Env, DeskState> {
       return fail(409, v.ok ? "not a swap" : v.reason);
     }
     const s = v.swap;
-    // Count the swap against the sheet limits now, before the first await, so two swaps cannot use the same room.
-    this.#patch({ used: this.#freeze(reserve(this.#used, g.swap.sheet, s)) });
+    // Move the curve position now, before the first await, so the next quote already pays the new price.
+    this.#patch({ used: this.#freeze(reserve(this.#used, s)) });
 
     try {
       await this.#guardSign(tx, g);
@@ -271,7 +292,7 @@ export class Desk extends Agent<Env, DeskState> {
       this.#view = undefined;
       return ok({ txId, url: hashscanTx(txId), side: s.side });
     } catch (e) {
-      this.#patch({ used: this.#freeze(reserve(this.#used, g.swap.sheet, s, -1n)) });
+      this.#patch({ used: this.#freeze(reserve(this.#used, s, -1n)) });
       if (e instanceof GuardError) return fail(409, e.message);
       return fail(502, `the network refused the swap: ${message(e)}`);
     }
@@ -328,7 +349,8 @@ export class Desk extends Agent<Env, DeskState> {
       model: this.env.ANTHROPIC_API_KEY ? "on" : "off",
       sheet: this.state.sheet,
       sheetTx: this.state.sheetTx,
-      used: mapValues({ buy: this.state.used.buy, sell: this.state.used.sell }, (side) => mapValues(side, (u) => Number(u))),
+      curves: activeCurves(this.#guardInput(f).swap), // what prices a trade now: lines, position, flat zones off
+      pools: f.pools, // SaucerSwap testnet reserves, for "SaucerSwap would give"
       market: f.market,
       signal: last?.main ?? {},
       balances: { [HBAR]: whole(f.bal[HBAR], HBAR_DEC), ...Object.fromEntries(tokens.map((t) => [t.symbol, whole(f.bal[t.symbol], t.decimals)])) },
