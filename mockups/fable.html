@@ -1,0 +1,695 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiosk mockup (Fable)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Doto:wght@400..900&family=Atkinson+Hyperlegible+Next:wght@400;500;700&family=Atkinson+Hyperlegible+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  body { margin: 0; }
+  .app {
+    --ground: #d9dcd0; --panel: #e4e7db; --ink: #161a14; --soft: #474e43; --signal: #b3261a; --field: .10;
+    --sans: "Atkinson Hyperlegible Next", "Segoe UI", system-ui, sans-serif;
+    --mono: "Atkinson Hyperlegible Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+    --dot: "Doto", "Atkinson Hyperlegible Mono", ui-monospace, Consolas, monospace;
+    position: relative; overflow: clip; min-height: 900px;
+    background: var(--ground); color: var(--ink); font: 16px/1.5 var(--sans);
+  }
+  .app[data-theme="night"] { --ground: #0d0f0c; --panel: #151813; --ink: #dfe4d6; --soft: #a2a998; --signal: #ff7354; --field: .13; }
+  .app *, .app *::before, .app *::after { box-sizing: border-box; }
+  #field { position: fixed; inset: 0; width: 100%; height: 100%; opacity: var(--field); pointer-events: none; image-rendering: pixelated; }
+  .frame { position: relative; z-index: 1; max-width: 1136px; margin: 0 auto; padding: 22px 20px 72px; }
+  h1, h2, h3, p, ol, ul, dl, dd, figure { margin: 0; }
+  a { color: inherit; text-underline-offset: 3px; }
+  a:hover { text-decoration-thickness: 2px; }
+  :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+  .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .meta { font-size: 13.5px; color: var(--soft); }
+  .dither { image-rendering: pixelated; }
+
+  /* header */
+  .top { display: flex; justify-content: space-between; align-items: end; gap: 16px 24px; flex-wrap: wrap; }
+  .mark { font: 900 44px/0.9 var(--dot); letter-spacing: .04em; }
+  .mark + p { font-size: 14px; color: var(--soft); margin-top: 6px; }
+  .tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
+  .wallet { text-align: right; }
+  .wallet small { display: block; font-size: 12.5px; color: var(--soft); max-width: 300px; }
+  .wallet .id { font: 700 14px var(--mono); }
+
+  button, select, input { font: inherit; color: inherit; }
+  .btn { border: 2px solid var(--ink); background: var(--panel); padding: 10px 16px; font-weight: 700; cursor: pointer; image-rendering: pixelated; }
+  .btn:hover { background-image: var(--d25); }
+  .btn:active { transform: translateY(1px); }
+  .btn.solid { background-color: var(--ink); color: var(--ground); }
+  .btn.solid:hover { background-image: var(--g25); }
+  .btn.big { padding: 14px 22px; font-size: 17px; }
+  .btn.wide { width: 100%; padding: 14px; font-size: 17px; }
+  .btn:disabled { cursor: not-allowed; background-color: var(--panel); color: var(--soft); background-image: var(--d12); }
+  .link { border: 0; background: none; padding: 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font-weight: 700; }
+
+  /* tabs and status line */
+  .tabs { display: flex; margin-top: 20px; border: 2px solid var(--ink); background: var(--panel); overflow-x: auto; }
+  .tabs button { flex: 1 0 auto; border: 0; border-right: 2px solid var(--ink); background: none; padding: 12px 14px; font: 700 15px var(--sans); letter-spacing: .06em; text-transform: uppercase; cursor: pointer; image-rendering: pixelated; }
+  .tabs button:last-child { border-right: 0; }
+  .tabs button:hover { background-image: var(--d25); }
+  .tabs button[aria-selected="true"] { background: var(--ink); color: var(--ground); }
+  .tabs button:focus-visible { outline-offset: -5px; outline-color: currentColor; }
+  .status { display: flex; flex-wrap: wrap; gap: 2px 26px; border: 2px solid var(--ink); border-top: 0; background: var(--ground); padding: 8px 14px; font: 500 13px var(--mono); letter-spacing: .03em; text-transform: uppercase; }
+  .status b { font-weight: 700; }
+  .lamp { display: inline-block; width: 9px; height: 9px; margin-right: 8px; background: var(--ink); animation: lamp 1.8s steps(1) infinite; }
+  @keyframes lamp { 60% { background: transparent; box-shadow: inset 0 0 0 2px var(--ink); } }
+
+  main { position: relative; margin-top: 28px; }
+  #wipe { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 5; display: none; pointer-events: none; image-rendering: pixelated; }
+  .page[hidden] { display: none; }
+  .panel { background: var(--panel); border: 2px solid var(--ink); padding: 20px; min-width: 0; }
+  .panel > h2, .ttl { font: 700 14px var(--sans); letter-spacing: .08em; text-transform: uppercase; margin-bottom: 14px; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+  .chip { display: inline-block; border: 2px solid var(--ink); padding: 1px 7px; font: 700 11.5px var(--sans); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+  .chip.inv { background: var(--ink); color: var(--ground); }
+  .chip.bad { border-color: var(--signal); color: var(--signal); }
+  .cols { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 20px; align-items: start; }
+  .cols.even { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
+  .cols.lead-left { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+  .stack { display: grid; gap: 20px; min-width: 0; }
+
+  /* home */
+  .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); gap: 36px; align-items: center; }
+  h1 { font: 700 clamp(36px, 5.2vw, 62px)/1 var(--sans); letter-spacing: -0.03em; text-wrap: balance; }
+  .lead { font-size: 18px; max-width: 46ch; margin-top: 18px; }
+  .actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 26px; }
+
+  .board { background: var(--ink); color: var(--ground); border: 2px solid var(--ink); container-type: inline-size; }
+  .board-head { display: flex; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; padding: 12px 16px; font: 700 13px var(--mono); letter-spacing: .08em; text-transform: uppercase; background: var(--ground); color: var(--ink); }
+  .board-grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0 18px; padding: 8px 18px 14px; align-items: baseline; }
+  .board-grid .h { font: 700 12.5px var(--sans); letter-spacing: .12em; text-transform: uppercase; text-align: right; padding: 10px 0 2px; opacity: .8; }
+  .board-grid .t { font: 700 15px var(--sans); font-size: clamp(14px, 3.4cqw, 20px); letter-spacing: .06em; padding: 10px 0; }
+  .board-grid .p { font: 900 21px/1 var(--dot); font-size: clamp(18px, 6cqw, 40px); text-align: right; padding: 10px 0; white-space: nowrap; }
+  .board-grid .line { grid-column: 1 / -1; height: 2px; background-image: linear-gradient(to right, var(--ground) 50%, transparent 0); background-size: 4px 2px; opacity: .55; }
+  .board-foot { padding: 10px 16px 12px; font: 500 12.5px var(--mono); border-top: 2px solid var(--ground); background: var(--ink); }
+  .board-foot a { color: var(--ground); }
+
+  .voice { margin-top: 36px; }
+  .voice p.say { font-size: clamp(18px, 2.2vw, 22px); line-height: 1.42; max-width: 68ch; }
+  .voice .meta { margin-top: 12px; }
+  .steps { list-style: none; padding: 0; margin-top: 44px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; }
+  .steps li::before { content: ""; display: block; height: 12px; margin-bottom: 14px; border: 2px solid var(--ink); image-rendering: pixelated; }
+  .steps li:nth-child(1)::before { background-image: var(--d25); }
+  .steps li:nth-child(2)::before { background-image: var(--d50); }
+  .steps li:nth-child(3)::before { background: var(--ink); }
+  .steps .n { font: 900 34px/1 var(--dot); float: left; margin: 2px 12px 0 0; }
+  .steps h3 { font-size: 18px; line-height: 1.25; }
+  .steps p { clear: both; padding-top: 8px; color: var(--soft); max-width: 40ch; }
+  .glance { margin-top: 44px; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink); background: var(--panel); }
+  .glance div { padding: 14px 16px; }
+  .glance dt { font-size: 13.5px; color: var(--soft); }
+  .glance dd { font: 700 24px/1.2 var(--mono); font-variant-numeric: tabular-nums; }
+
+  /* tickets */
+  .field { display: block; border: 2px solid var(--ink); background: var(--ground); padding: 10px 12px 12px; }
+  .field:focus-within { box-shadow: inset 0 0 0 2px var(--ink); }
+  .field > span { display: flex; justify-content: space-between; font-size: 13.5px; color: var(--soft); }
+  .field > div { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
+  .field input, .field output { flex: 1; width: 0; min-width: 0; border: 0; padding: 0; background: none; font: 700 30px/1.2 var(--mono); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .field input:focus { outline: none; }
+  .unit, .field select { border: 2px solid var(--ink); background: var(--panel); padding: 7px 10px; font: 700 15px var(--sans); }
+  .flip { display: grid; place-items: center; width: 40px; height: 40px; margin: -9px auto; position: relative; z-index: 1; border: 2px solid var(--ink); background: var(--panel); cursor: pointer; padding: 0; }
+  .flip:hover { background: var(--ink); color: var(--ground); }
+  .hint { min-height: 66px; padding: 12px 2px 4px; font-size: 14px; color: var(--soft); }
+  .hint.bad { color: var(--signal); }
+  .done { margin-top: 12px; border: 2px solid var(--ink); padding: 10px 12px; font-size: 14px; background: var(--ground); }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; border: 2px solid var(--ink); margin-bottom: 14px; }
+  .seg button { border: 0; background: none; padding: 9px; font-weight: 700; cursor: pointer; image-rendering: pixelated; }
+  .seg button + button { border-left: 2px solid var(--ink); }
+  .seg button:hover { background-image: var(--d25); }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: var(--ground); }
+
+  /* tables */
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font: 500 14.5px var(--mono); font-variant-numeric: tabular-nums; }
+  th { font: 700 12px var(--sans); letter-spacing: .07em; text-transform: uppercase; text-align: right; padding: 8px 7px; border-bottom: 2px solid var(--ink); white-space: nowrap; }
+  td { text-align: right; padding: 10px 7px; white-space: nowrap; background: linear-gradient(to right, var(--ink) 50%, transparent 0) bottom / 4px 1px repeat-x; }
+  tr:last-child td { background: none; }
+  th:first-child, td:first-child { text-align: left; padding-left: 0; }
+  th:last-child, td:last-child { padding-right: 0; }
+  td small { display: block; font-size: 12px; color: var(--soft); }
+  td b { font: 700 15px var(--sans); letter-spacing: .04em; }
+  tfoot td { border-top: 2px solid var(--ink); font-weight: 700; background: none; }
+  .lim { display: inline-block; width: 40px; height: 9px; margin-left: 6px; border: 1px solid var(--ink); vertical-align: 1px; image-rendering: pixelated; }
+  .lim i { display: block; height: 100%; background-image: var(--d50); }
+  .shut { color: var(--soft); font-family: var(--sans); }
+  .why { font-size: 16.5px; line-height: 1.45; max-width: 70ch; margin-bottom: 6px; }
+  .formula { margin-top: 16px; padding: 14px 16px; border: 2px solid var(--ink); background: var(--ground); font: 700 clamp(15px, 2vw, 19px) var(--mono); }
+  .formula span { font: 400 14px var(--sans); color: var(--soft); display: block; }
+
+  /* pool */
+  .chart { position: relative; border: 2px solid var(--ink); background: var(--ground); }
+  .chart canvas { display: block; width: 100%; height: 170px; image-rendering: pixelated; }
+  .ends { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; font-size: 13px; }
+  .stock { display: grid; gap: 16px; }
+  .stock > div { display: grid; grid-template-columns: 62px minmax(0, 1fr) 64px; gap: 8px 14px; align-items: center; font: 500 14px var(--mono); font-variant-numeric: tabular-nums; }
+  .stock b { font: 700 15px var(--sans); letter-spacing: .04em; }
+  .stock strong { text-align: right; font-size: 16px; }
+  .bar { position: relative; height: 20px; border: 2px solid var(--ink); background: var(--ground); }
+  .bar i { position: absolute; inset: 0 auto 0 0; background-image: var(--d50); image-rendering: pixelated; }
+  .bar u { position: absolute; top: -7px; bottom: -7px; width: 4px; margin-left: -2px; background: var(--ink); }
+  .stock small { grid-column: 2 / -1; color: var(--soft); font-size: 12.5px; }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 16px; font-size: 13px; color: var(--soft); }
+  .legend i { display: inline-block; width: 22px; height: 10px; margin-right: 6px; border: 1px solid var(--ink); vertical-align: -1px; background-image: var(--d50); image-rendering: pixelated; }
+  .legend i.t { width: 4px; height: 14px; border: 0; background: var(--ink); vertical-align: -3px; }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 14px 18px; }
+  .facts dt { font-size: 13.5px; color: var(--soft); }
+  .facts dd { font: 700 20px var(--mono); font-variant-numeric: tabular-nums; }
+  .facts dd small { font: 400 13px var(--sans); color: var(--soft); }
+
+  /* agent */
+  .log { list-style: none; padding: 0; display: grid; gap: 0; }
+  .log li { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 12px; padding: 12px 0; background: linear-gradient(to right, var(--ink) 50%, transparent 0) bottom / 4px 1px repeat-x; }
+  .log li:last-child { background: none; padding-bottom: 0; }
+  .log li:first-child { padding-top: 0; }
+  .log time { font: 500 13px var(--mono); color: var(--soft); padding-top: 2px; }
+  .log.ev li { padding: 8px 0; font-size: 14.5px; }
+  .log.ev .refused { color: var(--signal); }
+  .keys { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: stretch; margin: 16px 0; font: 700 13px var(--sans); letter-spacing: .05em; text-transform: uppercase; text-align: center; }
+  .keys span { border: 2px solid var(--ink); padding: 10px 6px; }
+  .keys span small { display: block; font: 400 12.5px var(--sans); letter-spacing: 0; text-transform: none; }
+  .keys .plus { border: 0; padding: 0; align-self: center; font: 900 24px var(--dot); }
+  .keys .both { grid-column: 1 / -1; background: var(--ink); color: var(--ground); }
+  .keys .guard { padding: 5px; background-image: var(--d50); image-rendering: pixelated; }
+  .keys .guard i { display: block; padding: 5px 2px; background: var(--panel); font-style: normal; }
+  .rules { padding: 0; list-style: none; display: grid; gap: 10px; font-size: 15px; }
+  .rules li { padding-left: 20px; position: relative; }
+  .rules li::before { content: ""; position: absolute; left: 0; top: 8px; width: 8px; height: 8px; background: var(--ink); }
+  .foot { margin-top: 44px; padding-top: 14px; border-top: 2px solid var(--ink); display: flex; flex-wrap: wrap; gap: 6px 24px; font: 500 12.5px var(--mono); color: var(--soft); }
+
+  @media (max-width: 900px) {
+    .cols, .cols.even, .cols.lead-left, .hero { grid-template-columns: minmax(0, 1fr); }
+    .hero { gap: 28px; }
+    .wallet, .wallet small { text-align: left; }
+    .tools { justify-content: flex-start; }
+  }
+  @media (max-width: 680px) {
+    .frame { padding: 16px 14px 56px; }
+    .steps { grid-template-columns: 1fr; gap: 22px; }
+    .mark { font-size: 36px; }
+    .tabs button { padding: 11px 9px; font-size: 13px; letter-spacing: .03em; }
+    .wallet, .wallet small { text-align: left; }
+    .tools { justify-content: flex-start; }
+    .panel { padding: 16px; }
+    .stock > div { grid-template-columns: 54px minmax(0, 1fr) 58px; }
+    .board-grid { gap: 0 12px; padding: 6px 12px 12px; }
+    .log li { grid-template-columns: 66px minmax(0, 1fr); }
+  }
+  @media (prefers-reduced-motion: reduce) { .lamp { animation: none; } .btn:active { transform: none; } }
+</style>
+</head>
+<body>
+<!--
+DIRECTION (mockup probe by Fable; the owner picks one of four)
+THESIS: The quote sheet is the product, so the site is the kiosk's price display: a 1-bit board that the agent refreshes. It refuses the dark neon dashboard with glass cards.
+OWN-WORLD: Two inks only (sage e-paper ground, near-black ink; inverted at night). All shading is ordered dither. Square edges, 2px rules, inverted blocks for state. One signal red, only when something is wrong. Dot-matrix numerals on the board; a hyperlegible sans and mono for the rest.
+STORY: See live prices that an agent set and explained. Trust the guard. Swap or invest.
+FIRST VIEWPORT: Statement and two actions left. The live WE BUY / WE SELL board right, at display scale. The agent's reason below.
+FORM: Reflective price display (e-paper shelf label + exchange booth board). Chosen by hand: no PRODUCT.md exists yet.
+-->
+<div class="app" id="app" data-theme="paper">
+  <canvas id="field" aria-hidden="true"></canvas>
+  <div class="frame">
+    <header class="top">
+      <div>
+        <div class="mark" aria-label="Kiosk">KIOSK</div>
+        <p>A token dealer that an AI agent runs. Hedera testnet.</p>
+      </div>
+      <div class="tools">
+        <div class="wallet" id="wallet"></div>
+        <button class="btn" id="theme" type="button">Night</button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="Pages">
+      <button role="tab" data-tab="home" aria-selected="true">Home</button>
+      <button role="tab" data-tab="swap" aria-selected="false">Swap</button>
+      <button role="tab" data-tab="invest" aria-selected="false">Invest</button>
+      <button role="tab" data-tab="pool" aria-selected="false">Pool</button>
+      <button role="tab" data-tab="agent" aria-selected="false">Agent</button>
+    </nav>
+    <div class="status" aria-live="off">
+      <span><i class="lamp"></i><b>Sheet #4</b> in force · <span class="count">07:58</span> left</span>
+      <span>Pool <b>370.72 ℏ</b></span>
+      <span>One share <b>1.05685 ℏ</b></span>
+      <span>Agent sampled the market <b id="sampled">12 s</b> ago</span>
+    </div>
+
+    <main>
+      <canvas id="wipe" aria-hidden="true"></canvas>
+
+      <!-- HOME -->
+      <section class="page" id="p-home">
+        <div class="hero">
+          <div>
+            <h1>A token dealer that an AI agent runs.</h1>
+            <p class="lead">Each few minutes the agent reads the market and publishes its prices on Hedera. You swap against the pool at those prices. Fixed code checks each transaction before the pool signs.</p>
+            <div class="actions">
+              <button class="btn solid big" data-go="swap" type="button">Swap tokens</button>
+              <button class="btn big" data-go="invest" type="button">Invest in the pool</button>
+            </div>
+          </div>
+          <div class="board">
+            <div class="board-head"><span>Quote sheet #4</span><span>In force · <span class="count">07:58</span> left</span></div>
+            <div class="board-grid" id="board"></div>
+            <div class="board-foot">ℏ for one token · published on HCS topic <a href="https://hashscan.io/testnet/topic/0.0.11749281">0.0.11749281</a>, message 4</div>
+          </div>
+        </div>
+
+        <article class="panel voice">
+          <div class="ttl"><span class="chip inv">The agent</span><span class="meta" style="letter-spacing:0;text-transform:none;font-weight:400">Sheet #4 · 23:20:07 · decided by the model</span></div>
+          <p class="say" data-why></p>
+          <p class="meta">This text is on the public HCS topic with the prices. <button class="link" data-go="agent" type="button">See each decision</button></p>
+        </article>
+
+        <ol class="steps">
+          <li><span class="n">1</span><h3>The agent publishes a quote sheet</h3><p>It reads prices, volatility and its inventory. Then it writes spreads, limits and targets to an HCS topic, with its reason.</p></li>
+          <li><span class="n">2</span><h3>You swap at those prices</h3><p>One atomic Hedera transfer. You sign the exact amounts, so you get what you see.</p></li>
+          <li><span class="n">3</span><h3>The guard checks, then the pool signs</h3><p>The pool account has two keys. Fixed code holds one and signs only what its rules permit.</p></li>
+        </ol>
+
+        <dl class="glance">
+          <div><dt>Pool value</dt><dd>370.72 ℏ</dd></div>
+          <div><dt>One share</dt><dd>1.05685 ℏ</dd></div>
+          <div><dt>Shares held by investors</dt><dd>350.78</dd></div>
+          <div><dt>Spread and fee income</dt><dd>1.099 ℏ</dd></div>
+        </dl>
+      </section>
+
+      <!-- SWAP -->
+      <section class="page" id="p-swap" hidden>
+        <div class="cols">
+          <form class="panel" id="swapForm" onsubmit="return false">
+            <h2>Swap</h2>
+            <label class="field"><span>You pay <button class="link" type="button" data-max="swap" hidden>max</button></span>
+              <div id="payRow"><input id="swapAmt" inputmode="decimal" value="2" aria-label="Amount to pay"><span class="unit" id="hbarUnit">HBAR</span></div></label>
+            <button class="flip" type="button" id="flip" aria-label="Change direction">
+              <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M5 15V3M5 3L2 6M5 3l3 3M13 3v12M13 15l-3-3M13 15l3-3"/></svg>
+            </button>
+            <label class="field"><span>You get, about</span>
+              <div id="getRow"><output id="swapOut">0</output>
+                <select id="tok" aria-label="Token"><option>USDC</option><option>SAUCE</option><option>HBARX</option></select></div></label>
+            <p class="hint" id="swapHint"></p>
+            <button class="btn solid wide" id="swapGo" type="button">Swap</button>
+            <p class="done" id="swapDone" role="status" hidden></p>
+          </form>
+
+          <div class="panel">
+            <h2>The agent's quote sheet <span class="chip inv">Sheet #4 in force</span><span class="meta num" style="letter-spacing:0"><span class="count">07:58</span> left</span></h2>
+            <p class="why" data-why></p>
+            <p class="meta">Decided by the model, 2 min ago. Read from HCS topic <a href="https://hashscan.io/testnet/topic/0.0.11749281">0.0.11749281</a>, message 4.</p>
+            <div class="scroll" style="margin-top:14px"><table>
+              <thead><tr><th>Token</th><th>Desk buys at</th><th>Reference</th><th>Desk sells at</th><th>You can buy</th><th>You can sell</th></tr></thead>
+              <tbody id="sheetRows"></tbody>
+            </table></div>
+            <p class="meta" style="margin-top:12px">Prices are ℏ for one token. The reference is the SaucerSwap testnet pool, read again for each swap. The limits are for this sheet.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- INVEST -->
+      <section class="page" id="p-invest" hidden>
+        <div class="cols">
+          <form class="panel" onsubmit="return false">
+            <h2>Shares of the pool</h2>
+            <div class="seg"><button type="button" data-mode="buy" aria-pressed="true">Buy shares</button><button type="button" data-mode="redeem" aria-pressed="false">Redeem shares</button></div>
+            <label class="field"><span>You pay <button class="link" type="button" data-max="invest" hidden>max</button></span>
+              <div><input id="invAmt" inputmode="decimal" value="5" aria-label="Amount to pay"><span class="unit" id="invPay">HBAR</span></div></label>
+            <div style="height:12px"></div>
+            <label class="field"><span>You get, about</span>
+              <div><output id="invOut">0</output><span class="unit" id="invGet">KSHARE</span></div></label>
+            <p class="hint" id="invHint"></p>
+            <button class="btn solid wide" id="invGo" type="button">Buy shares</button>
+            <p class="done" id="invDone" role="status" hidden></p>
+          </form>
+
+          <div class="stack">
+            <div class="panel">
+              <h2>Your shares</h2>
+              <dl class="facts" id="mine"></dl>
+            </div>
+            <div class="panel">
+              <h2>How the desk calculates one share</h2>
+              <div class="scroll"><table>
+                <thead><tr><th>Asset</th><th>Amount</th><th>Price in ℏ</th><th>Value in ℏ</th></tr></thead>
+                <tbody id="navRows"></tbody>
+                <tfoot><tr><td>Pool value</td><td></td><td></td><td>370.72</td></tr></tfoot>
+              </table></div>
+              <p class="formula">370.72 ℏ ÷ 350.78 shares = 1.05685 ℏ<span>Pool value, divided by the shares that investors hold.</span></p>
+              <p class="meta" style="margin-top:14px;max-width:70ch">The desk does this calculation again for each deposit and each redemption, with fresh prices. You pay and you get HBAR only. The 0.3% fee stays in the pool, so it goes to the investors who stay. Redemptions continue when the agent is stopped.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- POOL -->
+      <section class="page" id="p-pool" hidden>
+        <div class="stack">
+          <div class="cols even">
+            <div class="panel">
+              <h2>One share, in ℏ</h2>
+              <figure class="chart"><canvas id="chart" role="img" aria-label="Share price over the last 7 minutes: from 1.06031 down to 1.05685."></canvas></figure>
+              <p class="ends num"><span>7 min ago · 1.06031</span><span>now · 1.05685</span></p>
+              <p class="meta" style="margin-top:12px">Last 7 minutes. The price fell 0.3% while the agent bought its first inventory on SaucerSwap. It paid swap fees and gas for 3 hedge trades.</p>
+            </div>
+            <div class="panel">
+              <h2>Inventory against the agent's targets</h2>
+              <div class="stock" id="inv"></div>
+              <div class="legend"><span><i></i>part of the pool value now</span><span><i class="t"></i>target on sheet #4</span></div>
+            </div>
+          </div>
+          <div class="panel">
+            <h2>The pool <a class="num" style="letter-spacing:0" href="https://hashscan.io/testnet/account/0.0.11749279">0.0.11749279</a></h2>
+            <dl class="facts">
+              <div><dt>Pool value</dt><dd>370.72 ℏ</dd></div>
+              <div><dt>Shares held by investors</dt><dd>350.78</dd></div>
+              <div><dt>Spread and fee income</dt><dd>1.099 ℏ</dd></div>
+              <div><dt>Swaps</dt><dd>6 <small>360 ℏ</small></dd></div>
+              <div><dt>Hedge trades on SaucerSwap</dt><dd>3</dd></div>
+              <div><dt>Sheets</dt><dd>4 <small>4 by the model</small></dd></div>
+              <div><dt>Refused by the guard</dt><dd>2</dd></div>
+            </dl>
+          </div>
+        </div>
+      </section>
+
+      <!-- AGENT -->
+      <section class="page" id="p-agent" hidden>
+        <div class="cols lead-left">
+          <div class="stack">
+            <div class="panel">
+              <h2>What the agent decided <span class="meta" style="letter-spacing:0;text-transform:none;font-weight:400">from HCS topic <a href="https://hashscan.io/testnet/topic/0.0.11749281">0.0.11749281</a></span></h2>
+              <ol class="log" id="decisions"></ol>
+            </div>
+            <div class="panel">
+              <h2>What happened</h2>
+              <ol class="log ev" id="events"></ol>
+            </div>
+          </div>
+          <div class="panel">
+            <h2>What the agent cannot do</h2>
+            <p>The pool account has two keys. The agent holds one. Fixed code holds the other and signs only what these rules permit.</p>
+            <div class="keys" role="img" aria-label="The pool account signs only when the agent key and the guard key both sign.">
+              <span>Agent key<small>sets prices</small></span><span class="plus">+</span><span class="guard"><i>Guard key<small>fixed code</small></i></span>
+              <span class="both">Both sign, or the pool does not move</span>
+            </div>
+            <p class="meta" style="margin-bottom:14px">The model sets spreads, limits and targets. It does not touch a transaction.</p>
+            <ul class="rules" id="rules"></ul>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot"><span>Pool 0.0.11749279</span><span>Sheet topic 0.0.11749281</span><span>KSHARE 0.0.11749283</span><span>Mockup. Sample data from the live testnet desk.</span></footer>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const app = $('#app'), main = $('main');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const f = (x, dp = 2) => x.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp });
+  const scan = 'https://hashscan.io/testnet/';
+
+  const D = {
+    value: 370.72, nav: 1.05685, shares: 350.78, fee: 0.003, vol: 148,
+    navs: [1.06031, 1.06031, 1.05909, 1.05909, 1.05789, 1.05789, 1.05685],
+    inv: [['HBAR', 234.12, 1, 50], ['USDC', 115.6, 0.406859, 22], ['SAUCE', 2053.63, 0.018024, 10], ['HBARX', 3.44, 15.277357, 18]],
+    lines: {
+      USDC: { ref: 0.406859, bid: 22, ask: 75, buy: 9.58, sell: 114.74, left: 0.6625 },
+      SAUCE: { ref: 0.018024, bid: 20, ask: 60, buy: 0, sell: 2592.52, left: 1 },
+      HBARX: { ref: 15.277357, bid: 30, ask: 30, buy: 0.52, sell: 2.29, left: 1 },
+    },
+    why: 'USDC sits at 12.7% weight against a 22% target, users bought 33.75% of the limit, and vol is 148bps, so the USDC ask is widened and its buy limit cut. HBARX vol reads 0 on 7 samples, so its spread stays cautious.',
+    sheets: [
+      ['23:20:07', 4, null],
+      ['23:18:05', 3, 'Users bought 50% of USDC limit and USDC is under target (13% vs 20%): ask widened, buy limit cut, bid tightened. SAUCE has zero inventory; HBARX has zero vol signal and only 5 samples, so its spread stays wider than the rule.'],
+      ['23:15:58', 2, 'HBAR weight 0.86 vs 0.55 target and only 3 samples: bids lean to add USDC (56 bps vol), SAUCE and HBARX buy sides closed at zero inventory, and HBARX is kept wide since its vol reads 0.'],
+      ['23:13:49', 1, 'First sheet: only 1 sample, so volatility is unknown and the pool is 100% HBAR with no token inventory. Spreads are wide, limits small, bids lean in to build stock, and the HBAR reserve stays at 55%.'],
+    ],
+    events: [
+      ['23:20:08', 'sheet', 'Published sheet #4 on HCS. Cause: the pool inventory changed.'],
+      ['23:20:04', 'swap', '0.0.11749422 bought 4.879112 USDC (2 HBAR)'],
+      ['23:19:10', 'hedge', 'Bought SAUCE for about 37.1 HBAR on SaucerSwap, toward target 10%'],
+      ['23:18:08', 'sheet', 'Published sheet #3 on HCS. Cause: the pool inventory changed.'],
+      ['23:18:02', 'refused', 'The user must pay the network fee'],
+      ['23:18:02', 'refused', 'The price moved, get a new quote'],
+      ['23:18:01', 'swap', '0.0.11749404 redeemed 1 SHARE (1.05475151 HBAR)'],
+      ['23:17:56', 'swap', '0.0.11749404 deposited for 2.827334 SHARE (3 HBAR)'],
+      ['23:17:54', 'swap', '0.0.11749404 sold 1 USDC (0.40563863 HBAR)'],
+      ['23:17:46', 'swap', '0.0.11749404 bought 9.772774 USDC (4 HBAR)'],
+      ['23:17:02', 'hedge', 'Bought HBARX for about 52.7 HBAR on SaucerSwap, toward target 15%'],
+      ['23:14:54', 'hedge', 'Bought USDC for about 52.7 HBAR on SaucerSwap, toward target 20%'],
+      ['23:12:54', 'swap', '0.0.10400449 deposited for 348.95314 SHARE (350 HBAR)'],
+    ],
+    rules: [
+      'Each price is at least 10 bps away from the reference, and a round trip costs at least 40 bps.',
+      'One sheet offers at most 25% of an inventory.',
+      'The pool keeps at least 10% of its value in HBAR for redemptions.',
+      'A hedge trade goes only to the SaucerSwap router, is at most 15% of the pool, with at most 1.5% slippage.',
+      'A sheet stops after 10 minutes. If the agent stops, token trades stop. Redemptions continue.',
+      'Shares are bought and redeemed at the pool value of that moment, with a 0.3% fee that stays in the pool.',
+    ],
+  };
+  const bid = (l) => l.ref * (1 - l.bid / 1e4), ask = (l) => l.ref * (1 + l.ask / 1e4);
+
+  // ---- static content ----
+  $$('[data-why]').forEach((el) => (el.textContent = D.why));
+  $('#board').innerHTML = '<span></span><span class="h">We buy</span><span class="h">We sell</span>' +
+    Object.entries(D.lines).map(([t, l]) => `<i class="line"></i><span class="t">${t}</span><span class="p">${f(bid(l), 6)}</span><span class="p">${f(ask(l), 6)}</span>`).join('');
+  const room = (v, left, t) => (v > 0 ? `${f(v)}<span class="lim" title="${Math.round(left * 100)}% of the limit is left"><i style="width:${left * 100}%"></i></span>` : `<span class="shut">closed</span>`);
+  $('#sheetRows').innerHTML = Object.entries(D.lines).map(([t, l]) => `<tr><td><b>${t}</b></td>
+    <td>${f(bid(l), 6)}<small>−${l.bid} bps</small></td><td>${f(l.ref, 6)}<small>SaucerSwap</small></td><td>${f(ask(l), 6)}<small>+${l.ask} bps</small></td>
+    <td>${room(l.buy, l.left)}</td><td>${room(l.sell, 1)}</td></tr>`).join('');
+  $('#navRows').innerHTML = D.inv.map(([s, a, p]) => `<tr><td><b>${s}</b></td><td>${f(a)}</td><td>${s === 'HBAR' ? '1' : f(p, 6)}</td><td>${f(a * p)}</td></tr>`).join('');
+  $('#inv').innerHTML = D.inv.map(([s, a, p, target]) => {
+    const w = (a * p / D.value) * 100, d = w - target;
+    return `<div><b>${s}</b><span class="bar"><i style="width:${w}%"></i><u style="left:${target}%"></u></span><strong>${f(w, 1)}%</strong>
+      <small>target ${target}% · ${Math.abs(d) < 0.5 ? 'on target' : f(Math.abs(d), 1) + ' points ' + (d > 0 ? 'over' : 'under')} · ${f(a)} ${s}</small></div>`;
+  }).join('');
+  $('#decisions').innerHTML = D.sheets.map(([t, n, why]) => `<li><time>${t}</time><div><b>Sheet #${n}</b> <span class="chip">model</span>${n === 4 ? ' <span class="chip inv">in force</span>' : ''}<br>${why || D.why}</div></li>`).join('');
+  $('#events').innerHTML = D.events.map(([t, k, text]) => `<li class="${k}"><time>${t}</time><div><span class="chip ${k === 'refused' ? 'bad' : ''}">${k}</span> ${text}${k === 'refused' ? '' : ` <a href="${scan}${k === 'sheet' ? 'topic/0.0.11749281' : 'account/0.0.11749279'}">proof</a>`}</div></li>`).join('');
+  $('#rules').innerHTML = D.rules.map((r) => `<li>${r}</li>`).join('');
+
+  // ---- dither: themes, CSS patterns, background field ----
+  const INK = { paper: { ink: [22, 26, 20], ground: [217, 220, 208] }, night: { ink: [223, 228, 214], ground: [13, 15, 12] } };
+  const B4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  const B8 = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22, 3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21];
+  const tone = () => INK[app.dataset.theme];
+  function pattern(level, rgb) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 8;
+    const x = c.getContext('2d');
+    x.fillStyle = `rgb(${rgb})`;
+    B4.forEach((v, i) => v < level && x.fillRect((i % 4) * 2, (i >> 2) * 2, 2, 2));
+    return `url(${c.toDataURL()})`;
+  }
+  function paint() {
+    const { ink, ground } = tone();
+    for (const [name, level] of [['12', 2], ['25', 4], ['50', 8], ['75', 12]]) {
+      app.style.setProperty('--d' + name, pattern(level, ink));
+      app.style.setProperty('--g' + name, pattern(level, ground));
+    }
+    $('#theme').textContent = app.dataset.theme === 'night' ? 'Paper' : 'Night';
+    drawChart();
+    field.frame();
+  }
+
+  // A slow field, made 1-bit with an 8x8 Bayer matrix. It moves faster when the market signal is more volatile.
+  const field = (() => {
+    const cv = $('#field'), cx = cv.getContext('2d'), CELL = 3;
+    let w = 0, h = 0, img, t = 40, last = 0;
+    const size = () => {
+      w = Math.max(1, Math.ceil(cv.clientWidth / CELL)); h = Math.max(1, Math.ceil(cv.clientHeight / CELL));
+      cv.width = w; cv.height = h; img = cx.createImageData(w, h);
+    };
+    const frame = () => {
+      if (!img) size();
+      const [r, g, b] = tone().ink, d = img.data, ox = w * (0.5 + 0.3 * Math.sin(t * 0.21)), oy = h * (0.35 + 0.2 * Math.cos(t * 0.17));
+      let i = 0;
+      for (let y = 0; y < h; y++) {
+        const row = (y & 7) << 3, sy = Math.sin(y * 0.021 - t * 0.6);
+        for (let x = 0; x < w; x++, i += 4) {
+          const v = (Math.sin(x * 0.017 + t * 0.5) + sy + Math.sin((x + y) * 0.011 + t * 0.35) + Math.sin(Math.sqrt((x - ox) ** 2 + (y - oy) ** 2) * 0.032 - t * 0.8) + 4) / 8;
+          const density = v < 0.5 ? 0 : (v - 0.5) * (v - 0.5) * 2.6; // calm areas stay empty
+          d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = density * 64 > B8[row | (x & 7)] ? 255 : 0;
+        }
+      }
+      cx.putImageData(img, 0, 0);
+    };
+    const loop = (now) => {
+      requestAnimationFrame(loop);
+      if (document.hidden || now - last < 85) return; // about 12 frames each second
+      last = now; t += 0.012 + (D.vol / 148) * 0.014; frame();
+    };
+    addEventListener('resize', () => { size(); frame(); });
+    if (!reduce) requestAnimationFrame(loop);
+    return { frame };
+  })();
+
+  // ---- share price chart: a step line with a dithered fall-off below it ----
+  function drawChart() {
+    const cv = $('#chart'), CELL = 3, w = Math.ceil((cv.clientWidth || 480) / CELL), h = Math.ceil(170 / CELL);
+    cv.width = w; cv.height = h;
+    const cx = cv.getContext('2d'), img = cx.createImageData(w, h), d = img.data, [r, g, b] = tone().ink;
+    const lo = Math.min(...D.navs), hi = Math.max(...D.navs), pad = 5;
+    const yOf = (v) => Math.round(pad + (1 - (v - lo) / (hi - lo)) * (h - 2 * pad));
+    for (let x = 0; x < w; x++) {
+      const k = Math.min(D.navs.length - 1, Math.floor((x / w) * D.navs.length)), y0 = yOf(D.navs[k]);
+      const prev = x > 0 ? yOf(D.navs[Math.min(D.navs.length - 1, Math.floor(((x - 1) / w) * D.navs.length))]) : y0;
+      for (let y = 0; y < h; y++) {
+        const online = y === y0 || y === y0 + 1 || (y > Math.min(prev, y0) && y < Math.max(prev, y0));
+        const depth = (y - y0) / (h - y0), on = online || (y > y0 && (1 - depth) * 0.42 * 64 > B8[((y & 7) << 3) | (x & 7)]);
+        const i = (y * w + x) * 4;
+        d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = on ? 255 : 0;
+      }
+    }
+    cx.putImageData(img, 0, 0);
+  }
+
+  // ---- tabs, with a dither dissolve between pages ----
+  let cur = 'home', busy = false;
+  const show = (tab) => {
+    $$('.page').forEach((p) => (p.hidden = p.id !== 'p-' + tab));
+    $$('.tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+    cur = tab;
+    try { history.replaceState(null, '', '#/' + tab); } catch {}
+    if (tab === 'pool') drawChart();
+  };
+  function go(tab) {
+    if (tab === cur || busy) return;
+    if (reduce) return show(tab);
+    busy = true;
+    const cv = $('#wipe'), cx = cv.getContext('2d'), CELL = 6, [r, g, b] = tone().ground;
+    const size = () => { cv.width = Math.ceil(main.clientWidth / CELL); cv.height = Math.ceil(main.clientHeight / CELL); };
+    const draw = (amount) => {
+      const img = cx.createImageData(cv.width, cv.height), d = img.data, lim = amount * 65;
+      for (let y = 0, i = 0; y < cv.height; y++) for (let x = 0; x < cv.width; x++, i += 4) { d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = B8[((y & 7) << 3) | (x & 7)] < lim ? 255 : 0; }
+      cx.putImageData(img, 0, 0);
+    };
+    size(); cv.style.display = 'block';
+    let start = performance.now(), out = true;
+    const step = (now) => {
+      const p = (now - start) / (out ? 170 : 260);
+      if (out && p >= 1) { show(tab); size(); draw(1); out = false; start = now; }
+      else if (!out && p >= 1) { cv.style.display = 'none'; busy = false; return; }
+      else draw(out ? p : 1 - p * p);
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+  $$('.tabs button').forEach((b) => b.addEventListener('click', () => go(b.dataset.tab)));
+  $$('[data-go]').forEach((b) => b.addEventListener('click', () => { go(b.dataset.go); scrollTo({ top: 0 }); }));
+
+  // ---- demo wallet (mock) ----
+  let W = null;
+  function wallet() {
+    $('#wallet').innerHTML = W
+      ? `<span class="id">Demo wallet 0.0.11749422</span><small class="num">${Object.entries(W).filter(([s, v]) => v > 0 || s === 'HBAR').map(([s, v]) => `${f(v)} ${s}`).join(' · ')}</small>`
+      : `<button class="btn solid" type="button" id="connect">Get a demo wallet</button><small>A new testnet account with test HBAR. The key stays in this browser.</small>`;
+    if (!W) $('#connect').addEventListener('click', connect);
+    $$('[data-max]').forEach((b) => (b.hidden = !W));
+    $('#mine').innerHTML = W
+      ? `<div><dt>You hold</dt><dd>${f(W.KSHARE, 4)} <small>KSHARE</small></dd></div><div><dt>Worth now</dt><dd>${f(W.KSHARE * D.nav, 4)} ℏ</dd></div><div><dt>Part of the pool</dt><dd>${f((W.KSHARE / (D.shares + W.KSHARE)) * 100, 2)}%</dd></div>`
+      : `<div><dt>No wallet yet</dt><dd style="font:400 16px var(--sans)">Get a demo wallet to buy shares. Each share is a part of all that the pool holds.</dd></div>`;
+    swapCalc(); invCalc();
+  }
+  const connect = () => { W = { HBAR: 11.85, USDC: 4.88, SAUCE: 0, HBARX: 0, KSHARE: 0 }; wallet(); };
+
+  // ---- swap ticket ----
+  let payHbar = true, quote = null;
+  const amt = $('#swapAmt'), tok = $('#tok'), hbarUnit = $('#hbarUnit');
+  function swapCalc() {
+    const t = tok.value, l = D.lines[t], a = parseFloat(amt.value) || 0, pay = payHbar ? 'HBAR' : t, get = payHbar ? t : 'HBAR';
+    const price = payHbar ? ask(l) : bid(l), out = payHbar ? a / price : a * price, limit = payHbar ? l.buy : l.sell, size = payHbar ? out : a;
+    let note = '';
+    if (limit === 0) note = `The agent closed this side for ${t} on sheet #4. It has no ${t} to offer now.`;
+    else if (size > limit) note = `This sheet has ${f(limit)} ${t} left to ${payHbar ? 'buy' : 'sell'}. The agent sets new limits with each sheet.`;
+    else if (W && a > W[pay]) note = `The wallet has ${f(W[pay])} ${pay}.`;
+    $('#swapOut').textContent = a > 0 ? f(out, 6) : '0';
+    const hint = $('#swapHint');
+    hint.textContent = note || (a > 0 ? `Price ${f(price, 6)} ℏ for one ${t}. That is the reference ${payHbar ? 'plus' : 'minus'} ${payHbar ? l.ask : l.bid} bps. You pay the network fee.` : 'Type an amount.');
+    hint.classList.toggle('bad', Boolean(note));
+    const btn = $('#swapGo');
+    btn.textContent = W ? 'Swap' : 'Get a demo wallet first';
+    btn.disabled = Boolean(W) && (Boolean(note) || !(a > 0));
+    quote = { a, out, pay, get };
+  }
+  $('#flip').addEventListener('click', () => {
+    payHbar = !payHbar;
+    $('#payRow').append(payHbar ? hbarUnit : tok); $('#getRow').append(payHbar ? tok : hbarUnit);
+    amt.value = payHbar ? '2' : '1'; $('#swapDone').hidden = true; swapCalc();
+  });
+  amt.addEventListener('input', swapCalc); tok.addEventListener('change', swapCalc);
+  $('#swapGo').addEventListener('click', () => {
+    if (!W) return connect();
+    W[quote.pay] -= quote.a; W[quote.get] += quote.out;
+    const done = $('#swapDone');
+    done.innerHTML = `<span class="chip inv">Done</span> ${f(quote.a, 4)} ${quote.pay} for ${f(quote.out, 6)} ${quote.get}. <a href="${scan}account/0.0.11749422">See it on HashScan</a>`;
+    done.hidden = false; wallet();
+  });
+
+  // ---- invest ticket ----
+  let mode = 'buy', deal = null;
+  const invAmt = $('#invAmt');
+  function invCalc() {
+    const a = parseFloat(invAmt.value) || 0, buy = mode === 'buy', pay = buy ? 'HBAR' : 'KSHARE';
+    const out = buy ? a / (D.nav * (1 + D.fee)) : a * D.nav * (1 - D.fee);
+    const note = W && a > W[pay] ? `The wallet has ${f(W[pay], 4)} ${pay}.` : '';
+    $('#invPay').textContent = pay; $('#invGet').textContent = buy ? 'KSHARE' : 'HBAR';
+    $('#invOut').textContent = a > 0 ? f(out, 6) : '0';
+    const hint = $('#invHint');
+    hint.textContent = note || `One share is ${f(D.nav, 5)} ℏ now. ${buy ? 'You pay' : 'You get'} that ${buy ? 'plus' : 'minus'} a 0.3% fee. The desk values the pool again when you sign.`;
+    hint.classList.toggle('bad', Boolean(note));
+    const btn = $('#invGo');
+    btn.textContent = W ? (buy ? 'Buy shares' : 'Redeem shares') : 'Get a demo wallet first';
+    btn.disabled = Boolean(W) && (Boolean(note) || !(a > 0));
+    deal = { a, out, pay, get: buy ? 'KSHARE' : 'HBAR' };
+  }
+  $$('[data-mode]').forEach((b) => b.addEventListener('click', () => {
+    mode = b.dataset.mode;
+    $$('[data-mode]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    invAmt.value = mode === 'buy' ? '5' : '1'; $('#invDone').hidden = true; invCalc();
+  }));
+  invAmt.addEventListener('input', invCalc);
+  $('#invGo').addEventListener('click', () => {
+    if (!W) return connect();
+    W[deal.pay] -= deal.a; W[deal.get] += deal.out;
+    const done = $('#invDone');
+    done.innerHTML = `<span class="chip inv">Done</span> ${f(deal.a, 4)} ${deal.pay} for ${f(deal.out, 6)} ${deal.get}. <a href="${scan}account/0.0.11749422">See it on HashScan</a>`;
+    done.hidden = false; wallet();
+  });
+  $$('[data-max]').forEach((b) => b.addEventListener('click', () => {
+    if (!W) return;
+    const swap = b.dataset.max === 'swap', pay = swap ? (payHbar ? 'HBAR' : tok.value) : (mode === 'buy' ? 'HBAR' : 'KSHARE');
+    const v = Math.max(0, Math.floor((pay === 'HBAR' ? W.HBAR - 2 : W[pay]) * 1e4) / 1e4); // 2 HBAR stay for network fees
+    (swap ? amt : invAmt).value = String(v); swap ? swapCalc() : invCalc();
+  }));
+  for (const el of [amt, invAmt]) el.addEventListener('input', () => { el.value = el.value.replace(/[^0-9.]/g, ''); });
+
+  // ---- clock: the sheet counts down, the agent samples each minute ----
+  let left = 478, sampled = 12;
+  setInterval(() => {
+    left = left > 0 ? left - 1 : 600; sampled = (sampled + 1) % 60;
+    const text = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
+    $$('.count').forEach((c) => (c.textContent = text));
+    $('#sampled').textContent = `${sampled} s`;
+  }, 1000);
+
+  // ---- start ----
+  $('#theme').addEventListener('click', () => { app.dataset.theme = app.dataset.theme === 'night' ? 'paper' : 'night'; paint(); });
+  app.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'paper';
+  let first = 'home';
+  try { const hash = location.hash.replace('#/', ''); if ($('#p-' + hash)) first = hash; } catch {}
+  wallet(); paint(); show(first);
+})();
+</script>
+</body>
+</html>

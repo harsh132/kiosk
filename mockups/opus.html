@@ -1,0 +1,642 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiosk Desk</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap">
+<style>
+:root{
+  --ink:#0a0c11; --panel:#10131a; --panel-2:#151924; --line:#252b3a; --line-2:#323a4e;
+  --text:#ebe7dc; --muted:#a3a9b6; --faint:#7d8494;
+  --amber:#ffb547; --amber-ink:#1a1204; --cyan:#7cd4ff; --red:#ff8a7a; --green:#9be39b;
+  --mono:"IBM Plex Mono",ui-monospace,"SF Mono","Cascadia Mono",Consolas,monospace;
+  --serif:"Newsreader","Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  --dith:repeating-conic-gradient(var(--line-2) 0 25%,transparent 0 50%) 0 0/4px 4px;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0}
+.app{position:relative;background:var(--ink);color:var(--text);font:14px/1.55 var(--mono);min-width:0;overflow-x:hidden;isolation:isolate}
+#dither{position:fixed;inset:0;width:100%;height:100%;z-index:-1;image-rendering:pixelated;pointer-events:none}
+a{color:var(--amber);text-underline-offset:3px}
+h1,h2,h3,p{margin:0}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px;border-radius:2px}
+.num,table,input{font-variant-numeric:tabular-nums}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px}
+.muted{color:var(--muted)}
+.label{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+
+/* header */
+.top{border-bottom:1px solid var(--line);background:rgba(10,12,17,.86)}
+.top .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding-top:16px;padding-bottom:16px}
+.brand{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.mark{font-weight:600;font-size:20px;letter-spacing:.32em}
+.mark b{color:var(--amber);font-weight:600}
+.tag{font-size:11px;border:1px solid var(--line-2);padding:1px 7px;color:var(--muted);letter-spacing:.08em}
+.live{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+.pulse{width:8px;height:8px;background:var(--green);box-shadow:0 0 0 0 rgba(155,227,155,.5);animation:pulse 2.4s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 7px rgba(155,227,155,0)}100%{box-shadow:0 0 0 0 rgba(155,227,155,0)}}
+.wallet{display:flex;align-items:center;gap:12px;text-align:right}
+.wallet .note{font-size:11.5px;color:var(--muted);max-width:270px;line-height:1.4}
+.wallet .who{font-size:13px}
+.wallet .bal{font-size:12px;color:var(--muted)}
+
+/* tabs */
+.tabs{border-bottom:1px solid var(--line);background:rgba(10,12,17,.86)}
+.tabs .wrap{display:flex;gap:0;overflow-x:auto;scrollbar-width:none}
+.tab{background:none;border:0;border-bottom:2px solid transparent;padding:13px 18px 11px;color:var(--muted);white-space:nowrap;font-size:13px;letter-spacing:.06em}
+.tab span{color:var(--faint);margin-right:8px;font-size:11px}
+.tab:hover{color:var(--text)}
+.tab[aria-selected=true]{color:var(--text);border-bottom-color:var(--amber)}
+.tab[aria-selected=true] span{color:var(--amber)}
+
+main{padding:36px 0 72px}
+section[hidden]{display:none}
+
+/* building blocks */
+.panel{background:var(--panel);border:1px solid var(--line);padding:22px;min-width:0}
+.panel>h2,.h2{font-size:12px;letter-spacing:.14em;text-transform:uppercase;font-weight:500;color:var(--muted);margin-bottom:16px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline}
+.h2 a,.panel>h2 a{text-transform:none;letter-spacing:0;font-size:12px}
+.grid{display:grid;gap:18px}
+.g2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.g-swap{grid-template-columns:minmax(0,400px) minmax(0,1fr);align-items:start}
+.rule{height:4px;background:var(--dith);margin:28px 0}
+.btn{border:1px solid var(--line-2);background:var(--panel-2);padding:11px 18px;letter-spacing:.04em}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--amber);border-color:var(--amber);color:var(--amber-ink);font-weight:600}
+.btn.primary:hover{background:#ffc56d}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.wide{width:100%;padding:14px}
+.chip{display:inline-block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;padding:1px 7px;border:1px solid var(--line-2);color:var(--muted);white-space:nowrap}
+.chip.sheet{color:var(--amber);border-color:rgba(255,181,71,.45)}
+.chip.swap{color:var(--text)}
+.chip.hedge{color:var(--cyan);border-color:rgba(124,212,255,.45)}
+.chip.refused{color:var(--red);border-color:rgba(255,138,122,.5)}
+.bid{color:var(--cyan)} .ask{color:var(--amber)} .bad{color:var(--red)}
+
+/* home */
+.hero{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:40px;align-items:end;margin-bottom:36px}
+.hero h1{font:400 44px/1.12 var(--serif);letter-spacing:-.01em;max-width:18ch}
+.hero h1 em{color:var(--amber)}
+.hero p{color:var(--muted);margin-top:16px;max-width:52ch}
+.ctas{display:flex;gap:12px;flex-wrap:wrap;margin-top:24px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--line);background:var(--panel)}
+.stat{padding:18px 20px;border-right:1px solid var(--line);min-width:0}
+.stat:last-child{border-right:0}
+.stat .v{font-size:26px;font-weight:500;margin-top:6px;letter-spacing:-.01em}
+.stat .s{font-size:12px;color:var(--muted);margin-top:2px}
+.timer{height:6px;background:var(--dith);margin-top:10px;position:relative}
+.timer i{position:absolute;inset:0 auto 0 0;background:var(--amber);transition:width .9s linear}
+.voice{display:grid;grid-template-columns:auto minmax(0,1fr);gap:22px;padding:30px;border:1px solid var(--line);border-left:3px solid var(--amber);background:var(--panel)}
+.avatar{width:44px;height:44px;background:
+  radial-gradient(circle at 50% 50%,var(--amber) 0 4px,transparent 5px),
+  repeating-conic-gradient(rgba(255,181,71,.55) 0 25%,transparent 0 50%) 0 0/4px 4px;border:1px solid rgba(255,181,71,.5)}
+.voice blockquote{margin:8px 0 0;font:400 24px/1.42 var(--serif);font-style:italic;color:var(--text)}
+.voice .meta{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--muted)}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border:1px solid var(--line);background:var(--panel)}
+.step{padding:22px;border-right:1px solid var(--line)}
+.step:last-child{border-right:0}
+.step .n{font-size:32px;color:var(--amber);font-weight:500;line-height:1}
+.step h3{font-size:14px;font-weight:600;margin:14px 0 6px}
+.step p{color:var(--muted);font-size:13px}
+
+/* swap */
+.field{border:1px solid var(--line-2);background:var(--ink);padding:14px 16px}
+.field .row{display:flex;align-items:center;gap:12px;margin-top:6px}
+.field input{flex:1;min-width:0;background:none;border:0;font-size:28px;font-weight:500;padding:0;outline:none}
+.field input:focus-visible{outline:none}
+.field:focus-within{border-color:var(--amber)}
+.unit{font-size:15px;font-weight:600;letter-spacing:.04em}
+.field .out{flex:1;font-size:28px;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--line-2);margin-bottom:14px}
+.seg button{background:none;border:0;border-right:1px solid var(--line-2);padding:9px 0;color:var(--muted);letter-spacing:.06em}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{background:var(--panel-2);color:var(--text);box-shadow:inset 0 -2px 0 var(--amber)}
+.flip{display:flex;justify-content:center;margin:-1px 0}
+.flip button{width:40px;height:32px;border:1px solid var(--line-2);background:var(--panel-2);font-size:16px}
+.flip button:hover{border-color:var(--amber);color:var(--amber)}
+.pline{display:grid;gap:4px;font-size:12.5px;color:var(--muted);margin:14px 0}
+.pline b{color:var(--text);font-weight:500}
+.warn{font-size:12.5px;color:var(--red);min-height:1.4em;margin-bottom:10px}
+.scroll{overflow-x:auto;border:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:12px 14px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-weight:500;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);background:var(--panel-2)}
+th:first-child,td:first-child{text-align:left}
+tbody tr:last-child td{border-bottom:0}
+.board tbody tr{cursor:pointer}
+.board tbody tr:hover td{background:rgba(255,255,255,.025)}
+.board tbody tr.on td{background:rgba(255,181,71,.06)}
+.board tbody tr.on td:first-child{box-shadow:inset 3px 0 0 var(--amber)}
+.board td small{display:block;font-size:11px;color:var(--muted)}
+.tok{font-weight:600;letter-spacing:.04em}
+.note{font-size:12px;color:var(--muted);margin-top:12px}
+.sheethead{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:baseline;margin-bottom:14px}
+.sheethead .big{font:400 26px/1.1 var(--serif)}
+.why{font:italic 400 16px/1.5 var(--serif);color:var(--text);margin-top:16px;padding-top:14px;border-top:1px dashed var(--line-2)}
+
+/* invest */
+.kv{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px dashed var(--line);font-size:13px}
+.kv:last-child{border-bottom:0}
+.kv span:first-child{color:var(--muted)}
+.mine{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border:1px solid var(--line);background:var(--panel)}
+.mine>div{padding:18px 20px;border-right:1px solid var(--line)}
+.mine>div:last-child{border-right:0}
+.mine .v{font-size:22px;font-weight:500;margin-top:4px}
+.formula{font-size:15px;padding:16px;border:1px solid var(--line-2);background:var(--ink);margin:12px 0;text-align:center}
+.formula .bar{display:inline-block;padding:0 6px;border-bottom:1px solid var(--muted)}
+
+/* pool */
+.chart{width:100%;height:170px;display:block}
+.axis{display:flex;justify-content:space-between;font-size:11px;color:var(--faint);margin-top:6px}
+.inv{display:grid;gap:18px}
+.invrow .top2{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;margin-bottom:7px}
+.track{position:relative;height:14px;background:var(--dith)}
+.fill{position:absolute;inset:0 auto 0 0;background:var(--text)}
+.fill.under{background:var(--cyan)} .fill.over{background:var(--amber)}
+.target{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--text);box-shadow:0 0 0 2px var(--ink)}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:16px}
+.legend i{display:inline-block;width:10px;height:10px;margin-right:6px;vertical-align:-1px}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line);background:var(--panel)}
+.tiles>div{padding:18px 20px;border-right:1px solid var(--line)}
+.tiles>div:last-child{border-right:0}
+.tiles .v{font-size:24px;font-weight:500;margin-top:4px}
+.ids{font-size:12.5px;display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:14px;color:var(--muted)}
+
+/* agent */
+.decisions{list-style:none;margin:0;padding:0}
+.decisions li{display:grid;grid-template-columns:120px minmax(0,1fr);gap:18px;padding:18px 0;border-bottom:1px solid var(--line)}
+.decisions li:first-child{padding-top:0}
+.decisions li:last-child{border-bottom:0;padding-bottom:0}
+.decisions .when{font-size:12px;color:var(--muted)}
+.decisions .when b{display:block;color:var(--text);font-size:14px;font-weight:500}
+.decisions p{font:400 17px/1.5 var(--serif)}
+.decisions li:first-child p{color:var(--text)}
+.decisions li:not(:first-child) p{color:#cfcabd}
+.events td:nth-child(3){text-align:left;white-space:normal;min-width:280px}
+.events td:nth-child(2){text-align:left}
+.rules{counter-reset:r;list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;border:1px solid var(--line)}
+.rules li{counter-increment:r;padding:18px 20px 18px 58px;position:relative;border-bottom:1px solid var(--line);font-size:13.5px}
+.rules li:nth-child(odd){border-right:1px solid var(--line)}
+.rules li:nth-last-child(-n+2){border-bottom:0}
+.rules li::before{content:counter(r,decimal-leading-zero);position:absolute;left:20px;top:18px;color:var(--red);font-weight:600}
+.intro{font:400 19px/1.5 var(--serif);max-width:70ch;margin-bottom:18px}
+
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--panel-2);border:1px solid var(--amber);padding:10px 16px;font-size:13px;z-index:5;max-width:calc(100% - 32px)}
+.toast[hidden]{display:none}
+.foot{border-top:1px solid var(--line);padding:18px 0 28px;font-size:12px;color:var(--muted);background:rgba(10,12,17,.86)}
+
+@media (max-width:960px){
+  .hero{grid-template-columns:1fr;gap:24px}
+  .g-swap,.g2{grid-template-columns:1fr}
+  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tiles>div:nth-child(2){border-right:0}
+  .tiles>div:nth-child(-n+2){border-bottom:1px solid var(--line)}
+}
+@media (max-width:620px){
+  .wrap{padding:0 16px}
+  .hero h1{font-size:32px}
+  .stats,.steps,.mine{grid-template-columns:1fr}
+  .stat,.step,.mine>div{border-right:0;border-bottom:1px solid var(--line)}
+  .stat:last-child,.step:last-child,.mine>div:last-child{border-bottom:0}
+  .voice{grid-template-columns:1fr;padding:22px;gap:14px}
+  .voice blockquote{font-size:20px}
+  .rules{grid-template-columns:1fr}
+  .rules li:nth-child(odd){border-right:0}
+  .rules li:nth-last-child(2){border-bottom:1px solid var(--line)}
+  .decisions li{grid-template-columns:1fr;gap:6px}
+  .wallet{text-align:left;width:100%;justify-content:space-between}
+  .panel{padding:16px}
+  .tiles .v,.stat .v{font-size:22px}
+  .tab{padding:12px 12px 10px}
+}
+@media (prefers-reduced-motion:reduce){.pulse{animation:none}.timer i{transition:none}}
+</style>
+</head>
+<body>
+<div class="app">
+<canvas id="dither" aria-hidden="true"></canvas>
+
+<header class="top">
+  <div class="wrap">
+    <div class="brand">
+      <span class="mark">KIOS<b>K</b></span>
+      <span class="tag">HEDERA TESTNET</span>
+      <span class="live"><i class="pulse"></i>Agent live · sheet #4 · <span class="num" data-left>8:00</span> left</span>
+    </div>
+    <div class="wallet" id="wallet"></div>
+  </div>
+</header>
+
+<nav class="tabs" aria-label="Sections">
+  <div class="wrap" role="tablist">
+    <button class="tab" role="tab" data-tab="home"><span>01</span>Home</button>
+    <button class="tab" role="tab" data-tab="swap"><span>02</span>Swap</button>
+    <button class="tab" role="tab" data-tab="invest"><span>03</span>Invest</button>
+    <button class="tab" role="tab" data-tab="pool"><span>04</span>Pool</button>
+    <button class="tab" role="tab" data-tab="agent"><span>05</span>Agent</button>
+  </div>
+</nav>
+
+<main class="wrap">
+
+<!-- HOME -->
+<section id="home" role="tabpanel">
+  <div class="hero">
+    <div>
+      <p class="label">A token desk run by an AI agent</p>
+      <h1 style="margin-top:12px">An AI agent sets the prices. <em>Fixed code signs.</em> You trade with the pool.</h1>
+      <p>Kiosk is a token dealer on Hedera testnet. Swap HBAR for USDC, SAUCE or HBARX at the agent's prices, or buy shares in the pool.</p>
+      <div class="ctas">
+        <button class="btn primary" data-go="swap">Swap tokens</button>
+        <button class="btn" data-go="invest">Invest in the pool</button>
+      </div>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="label">Pool value</div><div class="v num">370.72 ℏ</div><div class="s">4 assets</div></div>
+      <div class="stat"><div class="label">One share</div><div class="v num">1.05685 ℏ</div><div class="s">KSHARE</div></div>
+      <div class="stat"><div class="label">Sheet #4</div><div class="v num" data-left>8:00</div><div class="s">left · in force</div><div class="timer"><i data-bar style="width:80%"></i></div></div>
+    </div>
+  </div>
+
+  <div class="voice">
+    <div class="avatar" aria-hidden="true"></div>
+    <div>
+      <div class="meta"><span class="label" style="color:var(--amber)">The agent says</span><span>Sheet #4 · 23:20:07 · decided by the model</span><a href="https://hashscan.io/testnet/topic/0.0.11749281">HCS message 4</a></div>
+      <blockquote>"USDC sits at 12.7% weight against a 22% target, users bought 33.75% of the limit, and vol is 148bps, so the USDC ask is widened and its buy limit cut. HBARX vol reads 0 on 7 samples, so its spread stays cautious."</blockquote>
+    </div>
+  </div>
+
+  <div class="rule" aria-hidden="true"></div>
+
+  <h2 class="h2">How it works</h2>
+  <div class="steps">
+    <div class="step"><div class="n">1</div><h3>The agent publishes prices</h3><p>It reads the market each few minutes and publishes a quote sheet on HCS: a bid, an ask and limits for each token.</p></div>
+    <div class="step"><div class="n">2</div><h3>You swap with the pool</h3><p>You trade at those prices in one atomic Hedera transfer. You sign the exact amounts.</p></div>
+    <div class="step"><div class="n">3</div><h3>The guard checks it</h3><p>Fixed code checks each transaction against short, fixed rules. Only then does the pool sign.</p></div>
+  </div>
+</section>
+
+<!-- SWAP -->
+<section id="swap" role="tabpanel" hidden>
+  <div class="grid g-swap">
+    <div class="panel">
+      <h2>Swap <span class="num">Sheet #4 · <span data-left>8:00</span> left</span></h2>
+      <div class="seg" role="group" aria-label="Token" id="tokSeg"></div>
+      <div class="field">
+        <label class="label" for="payIn">You pay</label>
+        <div class="row"><input id="payIn" type="text" inputmode="decimal" value="2" autocomplete="off"><span class="unit" id="payUnit">HBAR</span></div>
+      </div>
+      <div class="flip"><button id="flipBtn" aria-label="Switch direction" title="Switch direction">&#8645;</button></div>
+      <div class="field">
+        <div class="label">You get</div>
+        <div class="row"><output class="out num" id="getOut" for="payIn">0</output><span class="unit" id="getUnit">USDC</span></div>
+      </div>
+      <div class="pline" id="pline"></div>
+      <div class="warn" id="swapWarn" role="status"></div>
+      <button class="btn primary wide" id="swapBtn">Swap</button>
+      <p class="note">You sign the exact amounts. The guard checks the transfer before the pool signs.</p>
+    </div>
+
+    <div class="panel">
+      <div class="sheethead">
+        <span class="big">Quote sheet #4</span>
+        <span class="muted" style="font-size:12px">Decided by the model · published 2 min ago · <a href="https://hashscan.io/testnet/topic/0.0.11749281">HCS message 4</a></span>
+      </div>
+      <div class="scroll">
+        <table class="board">
+          <thead><tr><th>Token</th><th>Reference</th><th>Desk buys at (bid)</th><th>Desk sells at (ask)</th><th>You can buy</th><th>You can sell</th></tr></thead>
+          <tbody id="boardBody"></tbody>
+        </table>
+      </div>
+      <p class="note">Prices are HBAR for one token. The reference is the SaucerSwap testnet pool, read again for each swap. The limits are for this sheet. Select a row to trade that token.</p>
+      <p class="why">"USDC sits at 12.7% weight against a 22% target, users bought 33.75% of the limit, and vol is 148bps, so the USDC ask is widened and its buy limit cut. HBARX vol reads 0 on 7 samples, so its spread stays cautious."</p>
+    </div>
+  </div>
+</section>
+
+<!-- INVEST -->
+<section id="invest" role="tabpanel" hidden>
+  <div class="mine" style="margin-bottom:18px">
+    <div><div class="label">Your shares</div><div class="v num" id="myShares">-</div></div>
+    <div><div class="label">Their value now</div><div class="v num" id="myValue">-</div></div>
+    <div><div class="label">One share</div><div class="v num">1.05685 ℏ</div></div>
+  </div>
+  <div class="grid g2">
+    <div class="panel">
+      <h2>Buy shares</h2>
+      <div class="field"><label class="label" for="buyIn">You pay</label><div class="row"><input id="buyIn" type="text" inputmode="decimal" value="10"><span class="unit">HBAR</span></div></div>
+      <div style="margin:14px 0">
+        <div class="kv"><span>You get</span><span class="num" id="buyOut"></span></div>
+        <div class="kv"><span>Cost of one share</span><span class="num">1.05685 × 1.003 = 1.06002 ℏ</span></div>
+        <div class="kv"><span>Fee (stays in the pool)</span><span class="num">0.3%</span></div>
+      </div>
+      <button class="btn primary wide" id="buyBtn">Buy shares</button>
+    </div>
+    <div class="panel">
+      <h2>Redeem shares</h2>
+      <div class="field"><label class="label" for="redIn">You redeem</label><div class="row"><input id="redIn" type="text" inputmode="decimal" value="1"><span class="unit">KSHARE</span></div></div>
+      <div style="margin:14px 0">
+        <div class="kv"><span>You get</span><span class="num" id="redOut"></span></div>
+        <div class="kv"><span>Pay for one share</span><span class="num">1.05685 × 0.997 = 1.05368 ℏ</span></div>
+        <div class="kv"><span>Redemptions</span><span>Continue if the agent stops</span></div>
+      </div>
+      <div class="warn" id="redWarn" role="status"></div>
+      <button class="btn wide" id="redBtn">Redeem shares</button>
+    </div>
+  </div>
+  <div class="panel" style="margin-top:18px">
+    <h2>How the share price is calculated</h2>
+    <div class="formula num"><span class="bar">370.72 ℏ pool value</span> ÷ <span class="bar">350.78 shares in circulation</span> = 1.05685 ℏ</div>
+    <p class="muted" style="max-width:76ch">The pool is valued again at each deposit and each redemption, with SaucerSwap prices for the tokens. You buy and redeem at the value of that moment. The 0.3% fee stays in the pool, so it goes to all holders. The price moves with the spread income of the desk and with the token prices.</p>
+  </div>
+</section>
+
+<!-- POOL -->
+<section id="pool" role="tabpanel" hidden>
+  <div class="tiles" style="margin-bottom:18px">
+    <div><div class="label">Pool value</div><div class="v num">370.72 ℏ</div></div>
+    <div><div class="label">One share</div><div class="v num">1.05685 ℏ</div></div>
+    <div><div class="label">Shares held</div><div class="v num">350.78</div></div>
+    <div><div class="label">Spread and fee income</div><div class="v num">1.099 ℏ</div></div>
+  </div>
+  <div class="grid g2">
+    <div class="panel">
+      <h2>Share price <span class="num">7 samples · 1.06031 → 1.05685 ℏ</span></h2>
+      <svg class="chart" id="chart" viewBox="0 0 600 170" preserveAspectRatio="none" role="img" aria-label="Share price fell from 1.06031 to 1.05685 HBAR over 7 samples">
+        <defs><pattern id="dots" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="1.4" height="1.4" fill="#ffb547" opacity=".55"/><rect x="2" y="2" width="1.4" height="1.4" fill="#ffb547" opacity=".3"/></pattern></defs>
+      </svg>
+      <div class="axis num"><span>oldest</span><span>1.0565 – 1.0605 ℏ</span><span>now</span></div>
+    </div>
+    <div class="panel">
+      <h2>Inventory against targets</h2>
+      <div class="inv" id="inv"></div>
+      <div class="legend"><span><i style="background:var(--cyan)"></i>Under target</span><span><i style="background:var(--amber)"></i>Over target</span><span><i style="background:var(--text);width:2px"></i>Agent target</span></div>
+    </div>
+  </div>
+  <div class="panel" style="margin-top:18px">
+    <h2>Statistics</h2>
+    <div class="kv"><span>Swaps</span><span class="num">6 (360 ℏ)</span></div>
+    <div class="kv"><span>Hedge trades on SaucerSwap</span><span class="num">3</span></div>
+    <div class="kv"><span>Sheets</span><span class="num">4 (4 by the model)</span></div>
+    <div class="kv"><span>Refused by the guard</span><span class="num bad">2</span></div>
+    <div class="ids">
+      <span>Pool account <a href="https://hashscan.io/testnet/account/0.0.11749279">0.0.11749279</a></span>
+      <span>HCS topic <a href="https://hashscan.io/testnet/topic/0.0.11749281">0.0.11749281</a></span>
+      <span>KSHARE <a href="https://hashscan.io/testnet/token/0.0.11749283">0.0.11749283</a></span>
+    </div>
+  </div>
+</section>
+
+<!-- AGENT -->
+<section id="agent" role="tabpanel" hidden>
+  <div class="grid g2" style="align-items:start">
+    <div class="panel">
+      <h2>Decision log <a href="https://hashscan.io/testnet/topic/0.0.11749281">From HCS topic 0.0.11749281</a></h2>
+      <ol class="decisions" id="decisions"></ol>
+    </div>
+    <div class="panel">
+      <h2>What the agent cannot do</h2>
+      <p class="intro">The pool account has two keys. The agent holds one. Fixed code holds the other and signs only what these rules permit. The model sets spreads, limits and targets. It does not touch a transaction.</p>
+      <ol class="rules">
+        <li>Each price is at least 10 bps away from the reference, and a round trip costs at least 40 bps.</li>
+        <li>One sheet offers at most 25% of an inventory.</li>
+        <li>The pool keeps at least 10% of its value in HBAR for redemptions.</li>
+        <li>A hedge trade goes only to the SaucerSwap router, is at most 15% of the pool, with at most 1.5% slippage.</li>
+        <li>A sheet stops after 10 minutes. If the agent stops, token trades stop. Redemptions continue.</li>
+        <li>Shares are bought and redeemed at the pool value of that moment, with a 0.3% fee that stays in the pool.</li>
+      </ol>
+    </div>
+  </div>
+  <div class="panel" style="margin-top:18px">
+    <h2>Event log <span>sheets · swaps · hedges · refused</span></h2>
+    <div class="scroll">
+      <table class="events">
+        <thead><tr><th>Time</th><th>Kind</th><th>What happened</th><th>Proof</th></tr></thead>
+        <tbody id="events"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+</main>
+<footer class="foot"><div class="wrap">Testnet only. Test HBAR has no value. Kiosk is a hackathon project.</div></footer>
+<div class="toast" id="toast" role="status" hidden></div>
+</div>
+
+<script>
+(function(){
+const HS='https://hashscan.io/testnet/';
+const Q={
+  USDC:{ref:0.406859,bid:'0.405964',ask:'0.409911',bidBps:22,askBps:75,canBuy:9.58,canSell:114.74},
+  SAUCE:{ref:0.018024,bid:'0.017988',ask:'0.018133',bidBps:20,askBps:60,canBuy:0,canSell:2592.52},
+  HBARX:{ref:15.277357,bid:'15.231525',ask:'15.323189',bidBps:30,askBps:30,canBuy:0.52,canSell:2.29}
+};
+const PRICE=1.05685;
+const S={tab:'home',wallet:false,token:'USDC',buy:true,shares:0};
+const $=id=>document.getElementById(id);
+const fmt=(n,d)=>n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const num=v=>{const n=parseFloat(String(v).replace(/,/g,''));return isFinite(n)&&n>0?n:0};
+let toastT;
+function toast(m){const t=$('toast');t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,2600)}
+
+/* tabs */
+const TABS=['home','swap','invest','pool','agent'];
+function show(tab,push){
+  if(!TABS.includes(tab))tab='home';
+  S.tab=tab;
+  document.querySelectorAll('.tab').forEach(b=>{const on=b.dataset.tab===tab;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1});
+  TABS.forEach(t=>$(t).hidden=t!==tab);
+  if(push){try{history.replaceState(null,'','#'+tab)}catch(e){}}
+}
+document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>show(b.dataset.tab,true)));
+document.querySelector('[role=tablist]').addEventListener('keydown',e=>{
+  if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;
+  const i=TABS.indexOf(S.tab)+(e.key==='ArrowRight'?1:-1);
+  show(TABS[(i+TABS.length)%TABS.length],true);
+  document.querySelector('[data-tab='+S.tab+']').focus();
+});
+document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>{show(b.dataset.go,true);window.scrollTo(0,0)}));
+
+/* wallet */
+function renderWallet(){
+  const w=$('wallet');
+  w.innerHTML=S.wallet
+    ?'<div><div class="who">Demo wallet <a href="'+HS+'account/0.0.11749422">0.0.11749422</a></div><div class="bal num">11.85 HBAR · 4.88 USDC</div></div><button class="btn" id="wBtn">Disconnect</button>'
+    :'<div class="note">A new testnet account with test HBAR. The key stays in this browser.</div><button class="btn primary" id="wBtn">Get a demo wallet</button>';
+  $('wBtn').onclick=()=>{S.wallet=!S.wallet;renderWallet();if(S.wallet)toast('Demo wallet 0.0.11749422 is ready.')};
+  renderSwap();renderInvest();
+}
+
+/* swap */
+const seg=$('tokSeg');
+Object.keys(Q).forEach(k=>{const b=document.createElement('button');b.textContent=k;b.dataset.k=k;b.onclick=()=>{S.token=k;renderSwap()};seg.appendChild(b)});
+$('boardBody').innerHTML=Object.entries(Q).map(([k,q])=>
+  '<tr data-k="'+k+'" tabindex="0"><td class="tok">'+k+'</td><td>'+fmt(q.ref,6)+'</td>'+
+  '<td class="bid">'+q.bid+'<small>−'+q.bidBps+' bps</small></td>'+
+  '<td class="ask">'+q.ask+'<small>+'+q.askBps+' bps</small></td>'+
+  '<td>'+(q.canBuy?fmt(q.canBuy,2):'<span class="muted">0 · closed</span>')+'</td><td>'+fmt(q.canSell,2)+'</td></tr>').join('');
+$('boardBody').querySelectorAll('tr').forEach(r=>{
+  const pick=()=>{S.token=r.dataset.k;renderSwap()};
+  r.onclick=pick;r.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick()}};
+});
+$('flipBtn').onclick=()=>{S.buy=!S.buy;const o=$('getOut').dataset.v;if(o&&+o>0)$('payIn').value=(+o).toFixed(S.buy?2:6).replace(/\.?0+$/,'');renderSwap()};
+$('payIn').oninput=renderSwap;
+
+function renderSwap(){
+  const q=Q[S.token],t=S.token,amt=num($('payIn').value);
+  seg.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===t));
+  $('boardBody').querySelectorAll('tr').forEach(r=>r.classList.toggle('on',r.dataset.k===t));
+  $('payUnit').textContent=S.buy?'HBAR':t;
+  $('getUnit').textContent=S.buy?t:'HBAR';
+  let out,warn='';
+  if(S.buy){
+    const px=q.ref*(1+q.askBps/10000);out=amt/px;
+    $('pline').innerHTML='<span>Price <b>1 '+t+' = '+q.ask+' ℏ</b> (ask, +'+q.askBps+' bps)</span><span>Limit in this sheet: you can buy '+fmt(q.canBuy,2)+' '+t+'</span>';
+    if(q.canBuy===0)warn='The desk does not sell '+t+' in this sheet.';
+    else if(out>q.canBuy)warn='That is more than the limit of '+fmt(q.canBuy,2)+' '+t+' for this sheet.';
+    $('getOut').textContent=fmt(out,6);
+  }else{
+    out=amt*q.ref*(1-q.bidBps/10000);
+    $('pline').innerHTML='<span>Price <b>1 '+t+' = '+q.bid+' ℏ</b> (bid, −'+q.bidBps+' bps)</span><span>Limit in this sheet: you can sell '+fmt(q.canSell,2)+' '+t+'</span>';
+    if(amt>q.canSell)warn='That is more than the limit of '+fmt(q.canSell,2)+' '+t+' for this sheet.';
+    $('getOut').textContent=fmt(out,6);
+  }
+  $('getOut').dataset.v=out;
+  $('swapWarn').textContent=warn;
+  const b=$('swapBtn');
+  b.disabled=S.wallet&&(!!warn||amt===0);
+  b.textContent=!S.wallet?'Get a demo wallet to swap':(S.buy?'Buy '+t+' with HBAR':'Sell '+t+' for HBAR');
+}
+$('swapBtn').onclick=()=>{
+  if(!S.wallet){S.wallet=true;renderWallet();toast('Demo wallet 0.0.11749422 is ready.');return}
+  toast('Mockup: no transaction is sent.');
+};
+
+/* invest */
+function renderInvest(){
+  const b=num($('buyIn').value),r=num($('redIn').value);
+  $('buyOut').textContent=fmt(b/(PRICE*1.003),4)+' KSHARE';
+  $('redOut').textContent=fmt(r*PRICE*0.997,4)+' ℏ';
+  $('myShares').textContent=S.wallet?fmt(S.shares,4)+' KSHARE':'No wallet';
+  $('myValue').textContent=S.wallet?fmt(S.shares*PRICE,4)+' ℏ':'-';
+  const over=S.wallet&&r>S.shares;
+  $('redWarn').textContent=over?'You hold '+fmt(S.shares,4)+' KSHARE.':'';
+  $('buyBtn').textContent=S.wallet?'Buy shares':'Get a demo wallet to invest';
+  $('redBtn').disabled=S.wallet&&(over||r===0);
+  $('redBtn').textContent=S.wallet?'Redeem shares':'Get a demo wallet to redeem';
+}
+$('buyIn').oninput=renderInvest;$('redIn').oninput=renderInvest;
+$('buyBtn').onclick=()=>{
+  if(!S.wallet){S.wallet=true;renderWallet();return}
+  const b=num($('buyIn').value);if(!b)return;
+  S.shares+=b/(PRICE*1.003);renderInvest();toast('Mockup: shares added locally. No transaction is sent.');
+};
+$('redBtn').onclick=()=>{
+  if(!S.wallet){S.wallet=true;renderWallet();return}
+  S.shares=Math.max(0,S.shares-num($('redIn').value));renderInvest();toast('Mockup: shares removed locally. No transaction is sent.');
+};
+
+/* pool: chart + inventory */
+(function(){
+  const s=[1.06031,1.06031,1.05909,1.05909,1.05789,1.05789,1.05685],lo=1.0565,hi=1.0605,W=600,H=170;
+  const x=i=>i*W/(s.length-1),y=v=>H-8-(v-lo)/(hi-lo)*(H-24);
+  let d='M0 '+y(s[0]);
+  for(let i=1;i<s.length;i++)d+=' H'+x(i)+' V'+y(s[i]);
+  const ns='http://www.w3.org/2000/svg',svg=$('chart');
+  const a=document.createElementNS(ns,'path');a.setAttribute('d',d+' V'+H+' H0 Z');a.setAttribute('fill','url(#dots)');svg.appendChild(a);
+  const l=document.createElementNS(ns,'path');l.setAttribute('d',d);l.setAttribute('fill','none');l.setAttribute('stroke','#ffb547');l.setAttribute('stroke-width','2');l.setAttribute('vector-effect','non-scaling-stroke');svg.appendChild(l);
+  const inv=[['HBAR','234.18',63.2,50],['USDC','115.60',12.7,22],['SAUCE','2,053.63',10.0,10],['HBARX','3.44',14.2,18]];
+  $('inv').innerHTML=inv.map(([k,amt,w,t])=>{
+    const diff=w-t,cls=Math.abs(diff)<0.5?'':diff<0?'under':'over';
+    const msg=cls===''?'on target':(diff>0?'+':'−')+fmt(Math.abs(diff),1)+' pts';
+    return '<div class="invrow"><div class="top2"><span><b class="tok">'+k+'</b> <span class="muted num">'+amt+'</span></span><span class="num">'+fmt(w,1)+'% <span class="muted">/ target '+t+'% · '+msg+'</span></span></div>'+
+      '<div class="track" role="img" aria-label="'+k+' weight '+w+' percent, target '+t+' percent"><div class="fill '+cls+'" style="width:'+w+'%"></div><div class="target" style="left:calc('+t+'% - 1px)"></div></div></div>';
+  }).join('');
+})();
+
+/* agent logs */
+const DEC=[
+  ['23:20:07',4,'USDC sits at 12.7% weight against a 22% target, users bought 33.75% of the limit, and vol is 148bps, so the USDC ask is widened and its buy limit cut. HBARX vol reads 0 on 7 samples, so its spread stays cautious.'],
+  ['23:18:05',3,'Users bought 50% of USDC limit and USDC is under target (13% vs 20%): ask widened, buy limit cut, bid tightened. SAUCE has zero inventory; HBARX has zero vol signal and only 5 samples, so its spread stays wider than the rule.'],
+  ['23:15:58',2,'HBAR weight 0.86 vs 0.55 target and only 3 samples: bids lean to add USDC (56 bps vol), SAUCE and HBARX buy sides closed at zero inventory, and HBARX is kept wide since its vol reads 0.'],
+  ['23:13:49',1,'First sheet: only 1 sample, so volatility is unknown and the pool is 100% HBAR with no token inventory. Spreads are wide, limits small, bids lean in to build stock, and the HBAR reserve stays at 55%.']
+];
+$('decisions').innerHTML=DEC.map(([t,n,r])=>'<li><div class="when num"><b>Sheet #'+n+'</b>'+t+' · model<br><a href="'+HS+'topic/0.0.11749281">HCS</a></div><p>"'+r+'"</p></li>').join('');
+const EV=[
+  ['23:20:08','sheet','Published sheet #4 on HCS. Cause: the pool inventory changed.'],
+  ['23:20:04','swap','0.0.11749422 bought 4.879112 USDC (2 HBAR)'],
+  ['23:19:10','hedge','Bought SAUCE for about 37.1 HBAR on SaucerSwap, toward target 10%'],
+  ['23:18:08','sheet','Published sheet #3 on HCS. Cause: the pool inventory changed.'],
+  ['23:18:02','refused','The user must pay the network fee'],
+  ['23:18:02','refused','The price moved, get a new quote'],
+  ['23:18:01','swap','0.0.11749404 redeemed 1 SHARE (1.05475151 HBAR)'],
+  ['23:17:56','swap','0.0.11749404 deposited for 2.827334 SHARE (3 HBAR)'],
+  ['23:17:54','swap','0.0.11749404 sold 1 USDC (0.40563863 HBAR)'],
+  ['23:17:46','swap','0.0.11749404 bought 9.772774 USDC (4 HBAR)'],
+  ['23:17:02','hedge','Bought HBARX for about 52.7 HBAR on SaucerSwap, toward target 15%'],
+  ['23:14:54','hedge','Bought USDC for about 52.7 HBAR on SaucerSwap, toward target 20%'],
+  ['23:12:54','swap','0.0.10400449 deposited for 348.95314 SHARE (350 HBAR)']
+];
+$('events').innerHTML=EV.map(([t,k,m])=>'<tr><td class="num">'+t+'</td><td><span class="chip '+k+'">'+k+'</span></td><td>'+m+'</td><td><a href="'+HS+(k==='sheet'?'topic/0.0.11749281':'account/0.0.11749279')+'">proof</a></td></tr>').join('');
+
+/* sheet countdown (mock: starts at 8:00 of 10:00) */
+let left=480;
+function tick(){
+  const m=Math.floor(left/60),s=left%60,txt=left>0?m+':'+String(s).padStart(2,'0'):'0:00';
+  document.querySelectorAll('[data-left]').forEach(e=>e.textContent=txt);
+  document.querySelectorAll('[data-bar]').forEach(e=>e.style.width=(left/600*100)+'%');
+  if(left>0)left--;
+}
+tick();setInterval(tick,1000);
+
+/* start */
+let start='home';try{start=location.hash.slice(1)||'home'}catch(e){}
+show(start,false);
+renderWallet();
+})();
+
+/* Background: ordered (Bayer 4x4) dithering of a slow interference field. */
+(function(){
+  const c=document.getElementById('dither'),ctx=c.getContext('2d');
+  const B=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5].map(v=>(v+.5)/16);
+  const CELL=4,FPS=12;
+  const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let w,h,img,timer,t0=performance.now();
+  function size(){
+    w=Math.ceil(innerWidth/CELL);h=Math.ceil(innerHeight/CELL);
+    c.width=w;c.height=h;img=ctx.createImageData(w,h);
+  }
+  function draw(){
+    const t=(performance.now()-t0)/1000,d=img.data;
+    for(let y=0;y<h;y++){
+      const ny=y/h;
+      for(let x=0;x<w;x++){
+        const nx=x/w;
+        const a=Math.sin(nx*4.2+t*.11+Math.sin(ny*3.1-t*.07)*1.8);
+        const b=Math.sin((nx+ny)*5.3-t*.09)*Math.cos(ny*2.2+t*.05);
+        let v=(a+b+2)/4;           // 0..1
+        v=v*v*.62*(.55+.45*ny);    // sparse, a bit denser toward the bottom
+        const i=(y*w+x)*4;
+        if(v>B[((y&3)<<2)|(x&3)]){
+          if(a>b){d[i]=255;d[i+1]=181;d[i+2]=71;d[i+3]=30}
+          else{d[i]=110;d[i+1]=130;d[i+2]=230;d[i+3]=34}
+        }else d[i+3]=0;
+      }
+    }
+    ctx.putImageData(img,0,0);
+  }
+  function loop(){draw();timer=setTimeout(loop,1000/FPS)}
+  size();
+  if(still){draw()}else{
+    loop();
+    document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden)loop()});
+  }
+  let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{size();draw()},150)});
+})();
+</script>
+</body>
+</html>
