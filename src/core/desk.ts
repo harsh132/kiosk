@@ -6,7 +6,7 @@ export type Token = { symbol: string; id: string; decimals: number };
  * One curve of the sheet. Amounts are whole tokens.
  * center = reference x (1 + skewBps/1e4). Near the center the price is flat (constant sum) for `flat` tokens on each side.
  * Past the flat zone the price follows constant product with a depth of tAsk tokens (users buy) or tBid tokens (users sell).
- * bidBps and askBps are fees on top of the curve. bandBps: the flat zone is off when the reference left this band around sheet.ref.
+ * bidBps and askBps are fees on top of the curve. bandBps: the flat zone is off when the reference left this band around sheet.ref, and the agent writes a new sheet.
  */
 export type Line = { bidBps: number; askBps: number; skewBps: number; flat: number; tAsk: number; tBid: number; bandBps: number };
 
@@ -45,12 +45,13 @@ export const RULES = {
   minDepthFrac: 0.05, // curve depth, as a part of the inventory (buy side) or of the spare HBAR (sell side)
   maxDepthFrac: 1,
   maxFlatFrac: 0.25, // flat zone, as a part of the inventory
-  maxBandBps: 200,
+  minBandBps: 25, // the band also wakes the agent: a price that leaves it calls the model
+  maxBandBps: 500,
   fallbackSideBps: 100, // fee of each side when no live sheet exists
   minHbarFrac: 0.1, // token purchases from users must leave this part of the pool value in HBAR
   feeBps: 30,
   priceTolBps: 15, // permitted price move between the quote and the signature
-  maxSheetAgeS: 900,
+  maxSheetAgeS: 4500,
   maxJumpBps: 300, // no token trades if the reference price moved more than this since the last sample
   maxRebalanceFrac: 0.15, // one hedge trade, as a part of the pool value
   maxSlippageBps: 150,
@@ -111,7 +112,7 @@ export function effLine(l: Line): Line {
     flat: num(l.flat, 0, Infinity, 0),
     tAsk: num(l.tAsk, 1e-9, Infinity, 1e-9),
     tBid: num(l.tBid, 1e-9, Infinity, 1e-9),
-    bandBps: num(l.bandBps, 0, RULES.maxBandBps, 0),
+    bandBps: num(l.bandBps, RULES.minBandBps, RULES.maxBandBps, RULES.minBandBps),
   };
 }
 

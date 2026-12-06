@@ -152,6 +152,9 @@ test("policy: a decision outside the bounds becomes a valid sheet", () => {
   // Flat 25% of 500 = 125. Buy depth: all of the 375 left. Sell depth: 5% of (412 spare HBAR / 0.4 - 125) = 45.25.
   assert.deepEqual(s.lines.USDC, { bidBps: RULES.minSideBps, askBps: RULES.maxSideBps, skewBps: RULES.maxSkewBps, flat: 125, tAsk: 375, tBid: 45.25, bandBps: RULES.maxBandBps });
   assert.equal(s.lines.SAUCE.bidBps + s.lines.SAUCE.askBps, RULES.minRoundTripBps);
+  // A zero band would call the model each minute: the band has a floor.
+  const still = toSheet({ ...wild, lines: { USDC: choice({ bandBps: 0 }) } }, { tokens, bal, market, seq: 1, now: 5, ttl: 600, by: "llm", defaultTargets: targets });
+  assert.equal(still.lines.USDC.bandBps, RULES.minBandBps);
   assert.equal(s.v, 2);
   assert.deepEqual(s.targets, targets); // no HBAR reserve in the decision: defaults
   assert.equal(s.why.length, 300);

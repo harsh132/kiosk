@@ -147,7 +147,7 @@ export function rulePolicy(s: Snapshot, defaultTargets: Record<string, number>):
       depthBuyFrac: 0.9,
       depthSellFrac: 0.9,
       flatFrac: 0.2 * calm, // the flat zone makes small trades cheap; it shrinks when the market moves more
-      bandBps: RULES.maxBandBps,
+      bandBps: 100, // the fixed rule wakes the agent on a 1% move
     };
   }
   return { lines, targets: defaultTargets, why: "Fixed rule: fees undercut SaucerSwap within the floor, curve depth follows mainnet volatility, center leans against inventory." };

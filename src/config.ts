@@ -24,7 +24,7 @@ export const DEFAULT_TARGETS: Record<string, number> = { HBAR: 0.4, USDC: 0.25, 
 
 export const TIMING = {
   sampleS: 60, // price sample interval
-  requoteS: 300, // a new sheet at least this often
-  sheetTtlS: 600, // a sheet stops after this time, so a dead agent stops the desk
+  requoteS: 3600, // a new sheet at least this often, also in a quiet market
+  sheetTtlS: 4500, // a sheet stops after this time, so a dead agent stops the desk
   maxSamples: 240,
 } as const;
