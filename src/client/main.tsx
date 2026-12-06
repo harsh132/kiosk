@@ -880,7 +880,7 @@ function AgentView(p: P) {
       <div className="intro">
         <h1>The agent</h1>
         <p>
-          Each few minutes it reads the market and publishes a quote sheet on <Out href={`${desk.hashscan}/topic/${desk.topic}`}>HCS topic {desk.topic}</Out>. It shapes a price curve for each token: fees, center, flat zone and depth. It does not touch a transaction.
+          Each minute it reads the market. It publishes a new quote sheet on <Out href={`${desk.hashscan}/topic/${desk.topic}`}>HCS topic {desk.topic}</Out> only when a price leaves the band that it set, when the stock changes, or after an hour. It shapes a price curve for each token: fees, center, flat zone, depth and band. It does not touch a transaction.
           {desk.model === "off" && " The model is off now, so a fixed rule writes the sheets."}
         </p>
       </div>
@@ -996,7 +996,7 @@ function AgentView(p: P) {
             Each price is at least {desk.rules.minSideBps} bps away from the reference, and a round trip costs at least {desk.rules.minRoundTripBps} bps.
           </li>
           <li>
-            The curve center stays within {desk.rules.maxSkewBps} bps of the reference. The flat zone switches off when the reference leaves the band of the sheet.
+            The curve center stays within {desk.rules.maxSkewBps} bps of the reference. When the reference leaves the band of the sheet, the flat zone switches off and the agent writes a new sheet.
           </li>
           <li>News from a web search can only make the curves safer: higher fees, less depth, a smaller flat zone.</li>
           <li>The pool keeps at least {desk.rules.minHbarFrac * 100}% of its value in HBAR for redemptions.</li>
