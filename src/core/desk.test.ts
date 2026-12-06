@@ -171,7 +171,7 @@ test("policy: more volatility gives wider fees and shallower curves; fees underc
   const u = deep.tokens.find((t) => t.symbol === "USDC")!;
   assert.ok(Math.abs(u.costBps.saucer.buy10 - 30) <= 1);
   assert.equal(rulePolicy(deep, targets).lines.USDC.askBps, u.costBps.saucer.buy10 - 5);
-  assert.ok(Math.abs(u.costBps.kiosk.buy10 - 30) <= 1); // this sheet: 10 HBAR is in the flat zone, so the cost is the 30 bps fee
+  assert.ok(Math.abs(u.costBps.topiary.buy10 - 30) <= 1); // this sheet: 10 HBAR is in the flat zone, so the cost is the 30 bps fee
   assert.ok(Math.abs(saucerOut({ hbar: 100, token: 250 }, true, 10) - (250 * 9.97) / 109.97) < 1e-12);
 });
 

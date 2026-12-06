@@ -1,4 +1,4 @@
-// The Kiosk site: Swap, Invest, Pool and Agent views.
+// The Topiary site: Swap, Invest, Pool and Agent views.
 // It reads the quote sheet from the HCS topic (through the mirror node), not from the desk server.
 // The desk server gives balances, the log, and builds the swap that the wallet signs.
 
@@ -134,7 +134,7 @@ async function loadBalances(desk: Desk, account: string): Promise<Record<string,
 
 function storedWallet(): Wallet | null {
   try {
-    return JSON.parse(localStorage.getItem("kiosk.wallet") ?? "null");
+    return JSON.parse(localStorage.getItem("topiary.wallet") ?? "null");
   } catch {
     return null;
   }
@@ -561,7 +561,7 @@ function SwapView(p: P) {
               </div>
               <div>
                 <dt>Route</dt>
-                <dd>You and the Kiosk pool, one atomic transfer</dd>
+                <dd>You and the Topiary pool, one atomic transfer</dd>
               </div>
               <div>
                 <dt>Check</dt>
@@ -1024,7 +1024,7 @@ function App() {
   const [walletError, setWalletError] = useState("");
 
   useEffect(() => {
-    document.title = view === "swap" ? "Kiosk" : `Kiosk · ${view[0].toUpperCase()}${view.slice(1)}`;
+    document.title = view === "swap" ? "Topiary" : `Topiary · ${view[0].toUpperCase()}${view.slice(1)}`;
   }, [view]);
 
   /** A new testnet account. The key is made here and stays in this browser. */
@@ -1036,7 +1036,7 @@ function App() {
       const key = PrivateKey.generateED25519();
       const { account } = await api<{ account: string }>("/api/faucet", { publicKey: key.publicKey.toStringDer() });
       const w = { key: key.toStringDer(), account };
-      localStorage.setItem("kiosk.wallet", JSON.stringify(w));
+      localStorage.setItem("topiary.wallet", JSON.stringify(w));
       setWallet(w);
     } catch (e) {
       setWalletError(`The desk did not make a wallet: ${(e as Error).message}`);
@@ -1063,8 +1063,8 @@ function App() {
     <div className="app">
       <Glow />
       <header className="bar">
-        <a className="mark" href="#/swap" aria-label="Kiosk, go to Swap">
-          KIOSK
+        <a className="mark" href="#/swap" aria-label="Topiary, go to Swap">
+          TOPIARY
         </a>
         <nav className="nav" aria-label="Views">
           {VIEWS.map((v) => (

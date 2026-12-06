@@ -86,7 +86,7 @@ const assetId = (symbol: string, shareId: string) => (symbol === HBAR ? HBAR : s
 
 /** Builds the atomic swap. The user pays the network fee, so a swap never costs the pool HBAR. Nobody signed it yet. */
 export function buildSwap(client: Client, pool: string, user: string, leg: Leg, out: bigint, shareId: string): Uint8Array {
-  const tx = new TransferTransaction().setTransactionMemo("kiosk swap").setMaxTransactionFee(new Hbar(3));
+  const tx = new TransferTransaction().setTransactionMemo("topiary swap").setMaxTransactionFee(new Hbar(3));
   const add = (symbol: string, account: string, amount: bigint) =>
     symbol === HBAR ? tx.addHbarTransfer(account, Hbar.fromTinybars(Long.fromString(amount.toString()))) : tx.addTokenTransfer(assetId(symbol, shareId), account, amount);
   add(leg.sell, user, -leg.amountIn);
@@ -119,7 +119,7 @@ const long = (x: bigint) => Long.fromString(x.toString());
 export function buildHedge(pool: string, h: Hedge, deadlineS: number): ContractExecuteTransaction {
   const path = h.kind === "buy" ? [evmAddress(NET.whbar), evmAddress(h.token.id)] : [evmAddress(h.token.id), evmAddress(NET.whbar)];
   // A sell uses about 873k gas (transfer, swap, approve, unwrap). With too little gas the approve fails: "Safe approve failed!".
-  const tx = new ContractExecuteTransaction().setContractId(NET.router).setGas(h.kind === "buy" ? 400_000 : 1_200_000).setTransactionMemo("kiosk hedge");
+  const tx = new ContractExecuteTransaction().setContractId(NET.router).setGas(h.kind === "buy" ? 400_000 : 1_200_000).setTransactionMemo("topiary hedge");
   const p = new ContractFunctionParameters();
   if (h.kind === "buy") {
     p.addUint256(long(h.minOut)).addAddressArray(path).addAddress(evmAddress(pool)).addUint256(deadlineS);

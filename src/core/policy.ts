@@ -35,7 +35,7 @@ export type TokenView = {
   position: number; // tokens that users bought net on the current curve (negative: sold)
   positionPctOfDepth: number; // position as a part of flat zone + depth on that side
   /** Cost to a user in bps against the reference price: buy = pays HBAR, sell = gets HBAR, for trades of 10 and 100 HBAR. */
-  costBps: { saucer: Costs; kiosk: Costs };
+  costBps: { saucer: Costs; topiary: Costs };
   saucerReserves: { hbar: number; token: number } | null;
 };
 export type Costs = { buy10: number; buy100: number; sell10: number; sell100: number };
@@ -106,7 +106,7 @@ export function snapshot(a: { tokens: Token[]; bal: Balances; market: Market; sa
       const line = a.curves.lines[t.symbol];
       const x = a.curves.pos[t.symbol] ?? 0;
       const room = line ? line.flat + (x >= 0 ? line.tAsk : line.tBid) : 0;
-      const kiosk = (userPaysHbar: boolean, amountIn: number) => {
+      const topiary = (userPaysHbar: boolean, amountIn: number) => {
         if (!line) return 0;
         const sell = userPaysHbar ? HBAR : t.symbol;
         const buy = userPaysHbar ? t.symbol : HBAR;
@@ -125,7 +125,7 @@ export function snapshot(a: { tokens: Token[]; bal: Balances; market: Market; sa
         target: targets[t.symbol] ?? 0,
         position: Number(x.toPrecision(6)),
         positionPctOfDepth: room > 0 ? pct(Math.abs(x) / room) : 0,
-        costBps: { saucer: pool && price > 0 ? costs(price, (p, n) => saucerOut(pool, p, n)) : costs(1, () => 0), kiosk: price > 0 ? costs(price, kiosk) : costs(1, () => 0) },
+        costBps: { saucer: pool && price > 0 ? costs(price, (p, n) => saucerOut(pool, p, n)) : costs(1, () => 0), topiary: price > 0 ? costs(price, topiary) : costs(1, () => 0) },
         saucerReserves: pool,
       };
     }),
