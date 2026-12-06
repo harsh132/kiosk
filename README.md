@@ -1,4 +1,4 @@
-# Kiosk
+# Topiary
 
 A token dealer on Hedera that an AI agent runs.
 

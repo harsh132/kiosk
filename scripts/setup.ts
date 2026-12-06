@@ -73,7 +73,7 @@ const pool = await keep("POOL_ID", async () =>
         .setKeyWithoutAlias(new KeyList([agentKey.publicKey, guardKey.publicKey]))
         .setInitialBalance(new Hbar(POOL_HBAR))
         .setMaxAutomaticTokenAssociations(-1)
-        .setAccountMemo("kiosk pool: agent key + guard key")
+        .setAccountMemo("topiary pool: agent key + guard key")
         .execute(client)
     ).getReceipt(client)
   ).accountId!.toString(),
@@ -82,13 +82,13 @@ const pool = await keep("POOL_ID", async () =>
 // 2. The faucet account for demo wallets. It holds no pool funds.
 await keep("FAUCET_ID", async () =>
   (
-    await (await new AccountCreateTransaction().setKeyWithoutAlias(faucetKey.publicKey).setInitialBalance(new Hbar(FAUCET_HBAR)).setAccountMemo("kiosk demo faucet").execute(client)).getReceipt(client)
+    await (await new AccountCreateTransaction().setKeyWithoutAlias(faucetKey.publicKey).setInitialBalance(new Hbar(FAUCET_HBAR)).setAccountMemo("topiary demo faucet").execute(client)).getReceipt(client)
   ).accountId!.toString(),
 );
 
 // 3. The HCS topic for quote sheets. Only the agent key can write. No admin key: nobody can change or delete it.
 const topic = await keep("TOPIC_ID", async () =>
-  (await (await new TopicCreateTransaction().setSubmitKey(agentKey.publicKey).setTopicMemo("kiosk quote sheets").execute(client)).getReceipt(client)).topicId!.toString(),
+  (await (await new TopicCreateTransaction().setSubmitKey(agentKey.publicKey).setTopicMemo("topiary quote sheets").execute(client)).getReceipt(client)).topicId!.toString(),
 );
 
 // 4. The share token. Fixed supply, all in the pool. No supply key and no admin key: nobody can mint more.
@@ -96,14 +96,14 @@ const share = await keep("SHARE_ID", async () =>
   (
     await poolSigned(
       new TokenCreateTransaction()
-        .setTokenName("Kiosk Pool Share")
+        .setTokenName("Topiary Pool Share")
         .setTokenSymbol("KSHARE")
         .setDecimals(SHARE_DEC)
         .setInitialSupply(SHARE_SUPPLY)
         .setSupplyType(TokenSupplyType.Finite)
         .setMaxSupply(SHARE_SUPPLY)
         .setTreasuryAccountId(pool)
-        .setTokenMemo("share of the kiosk pool"),
+        .setTokenMemo("share of the topiary pool"),
     )
   ).tokenId!.toString(),
 );
