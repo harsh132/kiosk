@@ -135,6 +135,7 @@ export class Desk extends Agent<Env, DeskState> {
       if ((b > a ? b - a : a - b) * 5n > a) return `the pool ${k} stock changed more than 20% since the last sheet`;
     }
     const c = activeCurves(this.#guardInput(f).swap);
+    if (!c.live) return "the last sheet expired"; // for example after a restart, or a sheet with a shorter life
     for (const t of TOKENS) {
       const line = s.lines[t.symbol];
       if (!line) continue;
