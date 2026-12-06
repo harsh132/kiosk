@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kiosk · Swap</title>
+<title>Topiary · Swap</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
 <style>
 :root{
@@ -205,7 +205,7 @@ details.older>summary:hover{color:var(--text)}
       <rect x="1" y="1" width="20" height="20" rx="6" fill="#ff9f62"/>
       <g fill="#1d0f05"><rect x="6" y="6" width="3" height="3"/><rect x="13" y="6" width="3" height="3"/><rect x="9.5" y="9.5" width="3" height="3"/><rect x="6" y="13" width="3" height="3"/><rect x="13" y="13" width="3" height="3"/></g>
     </svg>
-    kiosk <span class="net">Testnet</span>
+    topiary <span class="net">Testnet</span>
   </div>
   <nav class="nav" aria-label="Main">
     <button data-go="swap">Swap</button>
@@ -473,7 +473,7 @@ function show(v,push=true){
   S.view=v;
   $$('.view').forEach(e=>e.hidden=e.id!=='v-'+v);
   $$('.nav [data-go]').forEach(b=>b.setAttribute('aria-current',b.dataset.go===v?'page':'false'));
-  document.title='Kiosk · '+v[0].toUpperCase()+v.slice(1);
+  document.title='Topiary · '+v[0].toUpperCase()+v.slice(1);
   if(push){try{history.replaceState(null,'','#'+v)}catch(e){} scrollTo(0,0)}
   if(window.__glow)window.__glow();
 }
@@ -515,7 +515,7 @@ function renderSwap(){
     ["Agent's spread",`${buy?'+':'−'}${bps} bps`],
     [buy?'Left to buy on this sheet':'Left to sell on this sheet',`${fmt(left,2)} ${S.tok}`],
     ['Network fee','You pay the network fee'],
-    ['Route','<span class="route">You <i>⇄</i> Kiosk pool</span><span class="faint" style="font-size:13px">One atomic transfer, checked by the guard</span>']
+    ['Route','<span class="route">You <i>⇄</i> Topiary pool</span><span class="faint" style="font-size:13px">One atomic transfer, checked by the guard</span>']
   ].map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
   const btn=$('#swapBtn'),over=buy?out>left:a>left;
   btn.disabled=false;
