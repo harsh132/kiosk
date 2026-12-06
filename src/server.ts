@@ -25,6 +25,7 @@ type DeskState = {
   events: Event[];
   stats: { sheets: number; byLlm: number; swaps: number; volumeHbar: number; earnedHbar: number; hedges: number; refused: number };
   faucet: { day: string; n: number };
+  inv?: Record<string, string>; // pool stock at the last sheet, bigint as text
 };
 export type Result = { ok: true; data: Record<string, unknown> } | { ok: false; status: number; error: string };
 
@@ -47,7 +48,6 @@ export class Desk extends Agent<Env, DeskState> {
   };
 
   #busy = false;
-  #dirty = false; // the inventory changed: publish a new sheet at the next tick
   #client?: Client;
   #guard?: ReturnType<typeof makeGuard>;
   #view?: { t: number; data: Record<string, unknown> };
@@ -129,13 +129,18 @@ export class Desk extends Agent<Env, DeskState> {
   #trigger(f: Fresh, now: number): string | null {
     const s = this.state.sheet;
     if (!s || s.v !== 2) return "first sheet";
-    if (this.#dirty) return "the pool inventory changed";
+    // A stock change of more than 20% makes the curve depths of the sheet wrong.
+    for (const [k, was] of Object.entries(this.state.inv ?? {})) {
+      const a = BigInt(was), b = f.bal[k] ?? 0n;
+      if ((b > a ? b - a : a - b) * 5n > a) return `the pool ${k} stock changed more than 20% since the last sheet`;
+    }
     const c = activeCurves(this.#guardInput(f).swap);
     for (const t of TOKENS) {
       const line = s.lines[t.symbol];
       if (!line) continue;
+      // The model chose this band. A price inside it does not call the model.
       const move = f.market[t.symbol] / s.ref[t.symbol] - 1;
-      if (Math.abs(move) > 0.01) return `${t.symbol} reference price moved ${(move * 100).toFixed(2)}% since the last sheet`;
+      if (Math.abs(move) * 1e4 > line.bandBps) return `${t.symbol} reference price moved ${(move * 100).toFixed(2)}%, out of the ±${(line.bandBps / 100).toFixed(2)}% band of the last sheet`;
       const x = c.pos[t.symbol] ?? 0;
       const room = line.flat + (x >= 0 ? line.tAsk : line.tBid);
       if (c.live && room > 0 && Math.abs(x) > 0.5 * room) return `users pushed the ${t.symbol} curve past half its depth`;
@@ -145,7 +150,6 @@ export class Desk extends Agent<Env, DeskState> {
 
   /** The decision: snapshot, model (or the fixed rule), clamp, publish on HCS, then use the sheet. */
   async requote(trigger: string, f?: Fresh): Promise<Result> {
-    this.#dirty = false;
     const tokens = tokenList();
     f ??= await this.#fresh();
     const curves = activeCurves(this.#guardInput(f).swap);
@@ -190,7 +194,8 @@ export class Desk extends Agent<Env, DeskState> {
     const { txId } = await send(this.#pool, tx);
 
     // The sheet is in force only after HCS has it. New sheet, new limits.
-    this.#patch({ sheet, sheetTx: txId, used: { seq: sheet.seq, buy: {}, sell: {} } });
+    const inv = Object.fromEntries([HBAR, ...TOKENS.map((t) => t.symbol)].map((k) => [k, String(f.bal[k] ?? 0n)]));
+    this.#patch({ sheet, sheetTx: txId, used: { seq: sheet.seq, buy: {}, sell: {} }, inv });
     this.#count({ sheets: 1, byLlm: by === "llm" ? 1 : 0 });
     this.#log("sheet", `published sheet #${sheet.seq} on HCS. Cause: ${trigger}.`, txId);
     return ok({ sheet, txId });
@@ -206,7 +211,6 @@ export class Desk extends Agent<Env, DeskState> {
     try {
       await this.#guardSign(tx, this.#guardInput(f));
       const { txId } = await send(this.#pool, tx);
-      this.#dirty = true;
       this.#count({ hedges: 1 });
       this.#log("hedge", `${h.kind === "buy" ? "bought" : "sold"} ${h.token.symbol} for about ${h.valueHbar.toFixed(1)} HBAR on SaucerSwap, toward target ${(sheet.targets[h.token.symbol] * 100).toFixed(0)}%`, txId);
     } catch (e) {
@@ -293,7 +297,6 @@ export class Desk extends Agent<Env, DeskState> {
       const otherAmount = whole(s.leg.sell === HBAR ? s.out : s.leg.amountIn, decimalsOf(otherSide, tokens));
       const mid = otherSide === SHARE ? navPerShare(f.bal, f.market, tokens) : f.market[otherSide];
       this.#count({ swaps: 1, volumeHbar: hbarSide, earnedHbar: Math.abs(hbarSide - otherAmount * mid) });
-      if (s.side === "deposit" || s.side === "redeem") this.#dirty = true;
       const verb = { buy: "bought", sell: "sold", deposit: "deposited for", redeem: "redeemed" }[s.side];
       this.#log("swap", `${s.user} ${verb} ${otherAmount} ${otherSide} (${hbarSide} HBAR)`, txId);
       this.#view = undefined;
